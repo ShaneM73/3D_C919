@@ -104,9 +104,9 @@ export const HOTSPOTS = [
     title: 'LEAP-1C turbofan',
     zh: 'LEAP-1C 涡轮风扇发动机',
     body:
-      'Two CFM LEAP-1C high-bypass engines hang beneath the C919’s wings. Each turns a 78-inch fan and is rated to 31,000 lbf take-off thrust — modern propulsion at the heart of the aircraft’s efficiency story.',
+      'Two CFM LEAP-1C high-bypass engines hang beneath the C919’s wings. Each turns a 78-inch fan inside a 2.5 m-diameter, 5.2 m-long integrated nacelle and is rated to 31,000 lbf take-off thrust — modern propulsion at the heart of the aircraft’s efficiency story.',
     facts: ['31,000 lbf · max thrust', '78 in fan', '2 × underwing'],
-    anchor: [5.15, 3.08, 7.18],
+    anchor: [5.4, 2.85, 7.05],
     view: {
       pos: [24.5, 7.6, 21.5],
       target: [5.2, 2.85, 5.7],
@@ -120,12 +120,12 @@ export const HOTSPOTS = [
     title: 'Blended winglet',
     zh: '融合式翼梢小翼',
     body:
-      'A blended tip curls upward from the supercritical wing, softening the tip vortex and finishing the C919’s distinctive silhouette. The wing spans 35.80 m from tip to tip.',
+      'A blended tip curls smoothly up and out of the supercritical wing, softening the tip vortex. It is lower and more gently canted than the A320neo’s sharklet, and takes the span to 35.80 m from tip to tip.',
     facts: ['35.80 m span', 'Supercritical wing', 'Blended tip'],
-    anchor: [-2.1, 4.98, 16.55],
+    anchor: [-2.75, 4.95, 17.2],
     view: {
       pos: [-13.5, 9.4, 32.5],
-      target: [-2.1, 5.3, 16.7],
+      target: [-2.8, 4.9, 17.0],
     },
   },
   {
@@ -184,9 +184,9 @@ export const HOTSPOTS = [
     title: 'Supercritical main wing',
     zh: '超临界机翼',
     body:
-      'A low-drag supercritical airfoil works with leading-edge slats and trailing-edge flaps to balance efficient cruise with strong low-speed lift. Two underwing engines and a sleek belly fairing complete the integrated design.',
-    facts: ['Supercritical airfoil', 'Slats + flaps', 'Low-wing layout'],
-    anchor: [2.35, 4.25, 9.0],
+      'A low-drag supercritical airfoil, swept 25° at the quarter chord and about 129 m² in area, works with leading-edge slats and trailing-edge flaps. A trailing-edge kink just outboard of each engine deepens the inboard wing for the main gear and flaps.',
+    facts: ['129 m² wing', '25° sweep', 'Supercritical airfoil'],
+    anchor: [2.35, 4.05, 9.0],
     view: {
       pos: [18, 11.8, 25],
       target: [1.0, 4.1, 6.0],

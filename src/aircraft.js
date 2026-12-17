@@ -21,17 +21,30 @@ const NOSE_LEN = 5.2;
 const NOSE_X0 = L2 - NOSE_LEN;
 const FUS_CY = 4.06;
 
-const WING_TIP_Z = 17.9;
-const WINGLET_Z = 15.2;
-const WING_DIHEDRAL = 0.066;
-const WING_ROOT_Y = 3.36;
-const WINGLET_RISE = 1.0;
+// Wing planform. Reference trapezoid published for the C919 (CHN-T1 paper,
+// Acta Aeronautica et Astronautica Sinica 2018, Table 1): S = 126 m²,
+// AR = 9.396, taper 0.246, quarter-chord sweep 24.97°. Gross area with the
+// inboard trailing-edge extension is close to COMAC's 129.15 m². The wing
+// proper spans ~33.6 m; the blended winglets take the total to 35.80 m.
+const WING_TIP_Z = 17.9; // winglet tip (half of the 35.80 m span)
+const WINGLET_Z = 16.62; // wing proper ends, blended winglet begins
+const WING_KINK_Z = 6.35; // trailing-edge kink (yehudi) just outboard of the engine
+const WING_LE_ROOT_X = 6.95; // leading edge on the centreline
+const WING_LE_SWEEP = 0.532; // tan(28°) leading-edge sweep
+const WING_TE_INBOARD_X = -0.32; // unswept inboard trailing edge
+const WING_TIP_CHORD = 1.58;
+const WING_DIHEDRAL = 0.0875; // tan(5°)
+const WING_ROOT_Y = 2.98;
 
 const STAB_TIP_Z = 6.3;
 const FIN_ROOT_Y = 5.2;
 const FIN_TIP_Y = 11.95;
 
-const ENG_Y = 2.02;
+// LEAP-1C integrated propulsion system: Nexcelle/Safran quote a 2.5 m nacelle
+// diameter and 5.2 m nacelle length; COMAC ACAP gives the engine centreline
+// 6.126 m outboard and 0.73 m nacelle ground clearance.
+const NACELLE_R = 1.25;
+const ENG_Y = 0.73 + NACELLE_R;
 const ENG_Z = 6.13;
 const ENG_FRONT_X = 7.37;
 const FAN_FACE_X = 6.42;
@@ -114,8 +127,9 @@ function latheAlongX(profile, material, segments = 56) {
 // ---------------------------------------------------------------------------
 
 function fuselageAt(x) {
-  let ry = 2.02;
-  let rz = 1.985;
+  // Official fuselage section: 3.96 m wide × 4.166 m high.
+  let ry = 2.083;
+  let rz = 1.98;
   let cy = FUS_CY;
 
   if (x > NOSE_X0) {
@@ -152,6 +166,53 @@ function fuselageSideZAt(x, y) {
   const p = fuselageAt(x);
   const t = (y - p.cy) / p.ry;
   return p.rz * Math.sqrt(Math.max(0, 1 - t * t));
+}
+
+// Wing-body fairing: a shallow, flat-bottomed belly blister that hugs the
+// fuselage. COMAC's ACAP lists 1.54 m lower-fuselage ground clearance against
+// ~1.98 m for the circular fuselage itself, i.e. the fairing hangs ~0.44 m
+// below the belly; it widens only slightly past the fuselage at the wing root.
+function buildFairingGeometry() {
+  const X_FRONT = 7.6;
+  const X_REAR = -4.35;
+  const N = 48;
+  const SEG = 48;
+  const positions = [];
+  const indices = [];
+  const yc = 2.78;
+  for (let i = 0; i <= N; i++) {
+    const s = i / N;
+    const x = lerp(X_FRONT, X_REAR, s);
+    // blunt nose, long tapering tail
+    const u = s < 0.3 ? 1 - s / 0.3 : (s - 0.3) / 0.7;
+    const e = s < 0.3 ? 2.4 : 1.9;
+    const f = Math.pow(Math.max(0, 1 - Math.pow(u, e)), 1 / e);
+    const halfW = lerp(1.25, 2.12, f);
+    const depth = lerp(0.68, 1.24, f); // below yc
+    const rise = lerp(0.42, 1.02, f); // above yc (hidden inside the body)
+    for (let j = 0; j <= SEG; j++) {
+      const a = (j / SEG) * Math.PI * 2;
+      const ca = Math.cos(a);
+      const sa = Math.sin(a);
+      // superellipse: flat bottom, rounded chines
+      const n = 2 / 3.2;
+      const zz = Math.sign(ca) * Math.pow(Math.abs(ca), n) * halfW;
+      const yy = sa < 0 ? -Math.pow(-sa, n) * depth : Math.pow(sa, 0.9) * rise;
+      positions.push(x, yc + yy, zz);
+    }
+  }
+  for (let i = 0; i < N; i++) {
+    for (let j = 0; j < SEG; j++) {
+      const a = i * (SEG + 1) + j;
+      const b = a + SEG + 1;
+      indices.push(a, a + 1, b, b, a + 1, b + 1);
+    }
+  }
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+  geo.setIndex(indices);
+  geo.computeVertexNormals();
+  return geo;
 }
 
 function buildFuselageGeometry(xStart = BODY_TAIL_X, xEnd = L2, N = 64) {
@@ -237,11 +298,18 @@ function buildSpanAirfoilGeometry({
     const st = evaluate(z, t);
     sections.push(st);
     const cCount = AIRFOIL_CS.length;
+    // Sections may override their spanwise station (winglets are laid out
+    // along an arc) and roll about the chord line by the local cant angle so
+    // that thickness stays normal to the surface.
+    const zs = st.z ?? z;
+    const cant = st.cant || 0;
+    const cc = Math.cos(cant);
+    const sc = Math.sin(cant);
     for (let j = 0; j < cCount; j++) {
       const ringIdx = j < AIRFOIL_M ? j : cCount - j;
       const c = AIRFOIL_CS[ringIdx];
       const lowerSide = j >= AIRFOIL_M;
-      const yc = nacaCamber(c, st.camber);
+      const yc = nacaCamber(c, st.camber, st.camberPos);
       const yt = nacaHalfThickness(c, st.thickness);
       let dx = -(c - 0.25) * st.chord;
       let dy = (lowerSide ? yc - yt : yc + yt) * st.chord;
@@ -251,7 +319,7 @@ function buildSpanAirfoilGeometry({
       const rx = dx * cs - dy * sn;
       const ry = dx * sn + dy * cs;
       const x = st.le + (st.xShift || 0) - 0.25 * st.chord + rx;
-      positions.push(x, st.y + ry, z);
+      positions.push(x, st.y + ry * cc, zs - ry * sc);
       uvs.push(c, t);
     }
   }
@@ -271,7 +339,11 @@ function buildSpanAirfoilGeometry({
     const sec = sections[sectionIndex];
     const base = sectionIndex * M;
     const centerIndex = positions.length / 3;
-    positions.push(sec.le - 0.5 * sec.chord + (sec.xShift || 0), sec.y, lerp(z0, z1, sectionIndex / steps));
+    positions.push(
+      sec.le - 0.5 * sec.chord + (sec.xShift || 0),
+      sec.y,
+      sec.z ?? lerp(z0, z1, sectionIndex / steps)
+    );
     uvs.push(0.5, sectionIndex === 0 ? 0 : 1);
     for (let j = 0; j < M; j++) {
       const a = base + j;
@@ -290,31 +362,102 @@ function buildSpanAirfoilGeometry({
   return { geometry: geo, sections };
 }
 
-function evalWing(z, winglet = false) {
-  const q = clamp(z / WING_TIP_Z);
-  const le = lerp(6.9, -2.05, q);
-  const te = lerp(0.2, -3.47, q);
-  let y = WING_ROOT_Y + WING_DIHEDRAL * z;
-  let xShift = 0;
-  if (winglet && z > WINGLET_Z) {
-    const t = clamp((z - WINGLET_Z) / (WING_TIP_Z - WINGLET_Z));
-    y += WINGLET_RISE * smooth(t);
-    xShift = -0.11 * t;
-  }
+const WING_DIHEDRAL_ANGLE = Math.atan(WING_DIHEDRAL);
+const WING_TIP_LE_X = WING_LE_ROOT_X - WING_LE_SWEEP * WINGLET_Z;
+const WING_TIP_TE_X = WING_TIP_LE_X - WING_TIP_CHORD;
+
+// Cranked planform: straight 28° leading edge, unswept inboard trailing edge
+// out to the kink, then a ~17° outboard trailing edge to the winglet root.
+function wingTrailingEdgeX(z) {
+  if (z <= WING_KINK_Z) return WING_TE_INBOARD_X;
+  const t = clamp((z - WING_KINK_Z) / (WINGLET_Z - WING_KINK_Z));
+  return lerp(WING_TE_INBOARD_X, WING_TIP_TE_X, t);
+}
+
+function evalWing(z) {
+  const q = clamp(z / WINGLET_Z);
+  const le = WING_LE_ROOT_X - WING_LE_SWEEP * z;
+  const te = wingTrailingEdgeX(z);
+  // supercritical sections: thick inboard box, thinner outboard panel
+  const thickness =
+    z <= WING_KINK_Z
+      ? lerp(0.148, 0.118, z / WING_KINK_Z)
+      : lerp(0.118, 0.101, (z - WING_KINK_Z) / (WINGLET_Z - WING_KINK_Z));
   return {
     le,
     te,
     chord: le - te,
+    y: WING_ROOT_Y + WING_DIHEDRAL * z,
+    xShift: 0,
+    cant: WING_DIHEDRAL_ANGLE,
+    thickness,
+    camber: lerp(0.021, 0.014, q),
+    camberPos: 0.62,
+    twist: lerp(3.0, -1.4, q),
+  };
+}
+
+// Blended winglet: a circular-arc blend out of the 5° dihedral plane into a
+// short sail canted ~55° above horizontal. Its arc radius and sail length are
+// solved so the tip lands at the 35.80 m span and ~5.5 m tip ground clearance
+// given in COMAC's airport-planning data.
+const WINGLET_SAIL_ANGLE = THREE.MathUtils.degToRad(55);
+const WINGLET_TIP_Y = 5.47;
+const WINGLET = (() => {
+  const g = WING_DIHEDRAL_ANGLE;
+  const p = WINGLET_SAIL_ANGLE;
+  const dz = WING_TIP_Z - WINGLET_Z;
+  const dy = WINGLET_TIP_Y - (WING_ROOT_Y + WING_DIHEDRAL * WINGLET_Z);
+  const a1 = Math.sin(p) - Math.sin(g);
+  const b1 = Math.cos(p);
+  const a2 = Math.cos(g) - Math.cos(p);
+  const b2 = Math.sin(p);
+  const det = a1 * b2 - b1 * a2;
+  const radius = (dz * b2 - b1 * dy) / det;
+  const sail = (a1 * dy - a2 * dz) / det;
+  const arc = radius * (p - g);
+  return { radius, sail, arc, length: arc + sail };
+})();
+
+function evalWinglet(t) {
+  const s = t * WINGLET.length;
+  const g = WING_DIHEDRAL_ANGLE;
+  const y0 = WING_ROOT_Y + WING_DIHEDRAL * WINGLET_Z;
+  let z;
+  let y;
+  let cant;
+  if (s <= WINGLET.arc) {
+    cant = g + s / WINGLET.radius;
+    z = WINGLET_Z + WINGLET.radius * (Math.sin(cant) - Math.sin(g));
+    y = y0 + WINGLET.radius * (Math.cos(g) - Math.cos(cant));
+  } else {
+    const l = s - WINGLET.arc;
+    cant = WINGLET_SAIL_ANGLE;
+    z = WINGLET_Z + WINGLET.radius * (Math.sin(cant) - Math.sin(g)) + l * Math.cos(cant);
+    y = y0 + WINGLET.radius * (Math.cos(g) - Math.cos(cant)) + l * Math.sin(cant);
+  }
+  const k = s / WINGLET.length;
+  // leading edge sweeps progressively further aft (≈42° on the sail)
+  const le = WING_TIP_LE_X - WING_LE_SWEEP * s - 0.24 * s * s;
+  // chord tapers slowly at first so the trailing edge keeps sweeping aft
+  const chord = WING_TIP_CHORD - 1.1 * Math.pow(k, 1.6);
+  return {
+    z,
+    le,
+    te: le - chord,
+    chord,
     y,
-    xShift,
-    thickness: lerp(0.132, 0.097, q),
-    camber: lerp(0.023, 0.013, q),
-    twist: lerp(2.2, -1.8, q),
+    xShift: 0,
+    cant,
+    thickness: lerp(0.101, 0.082, k),
+    camber: lerp(0.014, 0.004, k),
+    camberPos: lerp(0.62, 0.5, k),
+    twist: lerp(-1.4, -2.6, k),
   };
 }
 
 function wingPoint(z, c, upper = true, offset = 0.035) {
-  const st = evalWing(z, z > WINGLET_Z + 0.001);
+  const st = evalWing(z);
   const yc = nacaCamber(c, st.camber);
   const yt = nacaHalfThickness(c, st.thickness);
   let dx = -(c - 0.25) * st.chord;
@@ -333,8 +476,9 @@ function wingPoint(z, c, upper = true, offset = 0.035) {
 
 function evalStab(z) {
   const q = clamp(z / STAB_TIP_Z);
-  const le = lerp(-14.02, -16.62, q);
-  const te = lerp(-17.78, -18.06, q);
+  // ~29° leading-edge sweep, as on comparable A320-class tailplanes
+  const le = lerp(-14.02, -17.08, q);
+  const te = lerp(-17.78, -18.5, q);
   return {
     le,
     te,
@@ -1030,14 +1174,16 @@ function buildWingGroup(m) {
   const main = buildSpanAirfoilGeometry({
     z0: 0.55,
     z1: WINGLET_Z,
-    steps: 36,
-    evaluate: (z) => evalWing(z, false),
+    steps: 40,
+    closeEnd: false,
+    evaluate: (z) => evalWing(z),
   }).geometry;
   const tip = buildSpanAirfoilGeometry({
-    z0: WINGLET_Z,
-    z1: WING_TIP_Z,
-    steps: 18,
-    evaluate: (z) => evalWing(z, true),
+    z0: 0,
+    z1: 1,
+    steps: 22,
+    closeStart: false,
+    evaluate: (t) => evalWinglet(t),
   }).geometry;
 
   const wingSides = {};
@@ -1228,19 +1374,31 @@ function buildFuselageDetails(root, m) {
 // Engines
 // ---------------------------------------------------------------------------
 
+// Fan cowl / O-duct reverser outline as [x, radius]: 2.5 m maximum diameter,
+// with the 5.2 m overall nacelle length running from the inlet lip to the
+// tip of the core exhaust plug.
+const NACELLE_FRONT_X = 7.37;
+const NACELLE_PROFILE = [
+  [7.37, 1.13],
+  [7.29, 1.19],
+  [7.12, 1.228],
+  [6.75, 1.247],
+  [6.2, 1.25],
+  [5.5, 1.238],
+  [4.95, 1.2],
+  [4.55, 1.15],
+];
+const NACELLE_ACCENT_PROFILE = [
+  [4.55, 1.15],
+  [4.2, 1.095],
+  [3.85, 1.03],
+  [3.52, 0.965],
+];
+const BYPASS_EXIT_X = 3.52;
+const NACELLE_PLUG_TIP_X = NACELLE_FRONT_X - 5.2;
+
 function nacelleOuterRadius(x) {
-  const prof = [
-    [7.37, 1.18],
-    [7.26, 1.27],
-    [6.95, 1.32],
-    [6.3, 1.34],
-    [5.6, 1.325],
-    [4.9, 1.27],
-    [4.42, 1.2],
-    [4.2, 1.155],
-    [3.9, 1.08],
-    [3.62, 1.01],
-  ];
+  const prof = [...NACELLE_PROFILE, ...NACELLE_ACCENT_PROFILE.slice(1)];
   if (x >= prof[0][0]) return prof[0][1];
   for (let i = 0; i < prof.length - 1; i++) {
     const a = prof[i];
@@ -1646,41 +1804,27 @@ function buildEngineSide(m, side) {
   group.position.set(0, ENG_Y, side * ENG_Z);
 
   // outer fan cowl: white forward section + livery accent rear section
-  const outerProfile = [
-    [1.18, 7.37],
-    [1.27, 7.26],
-    [1.32, 6.95],
-    [1.34, 6.3],
-    [1.325, 5.6],
-    [1.27, 4.9],
-    [1.2, 4.42],
-  ];
-  const accentProfile = [
-    [1.2, 4.42],
-    [1.155, 4.2],
-    [1.08, 3.9],
-    [1.01, 3.62],
-  ];
-  group.add(latheAlongX(outerProfile, m.nacelle, 64));
-  group.add(latheAlongX(accentProfile, m.nacelleAccent, 64));
+  const toLathe = (prof) => prof.map(([x, r]) => [r, x]);
+  group.add(latheAlongX(toLathe(NACELLE_PROFILE), m.nacelle, 64));
+  group.add(latheAlongX(toLathe(NACELLE_ACCENT_PROFILE), m.nacelleAccent, 64));
 
-  // intake duct
+  // intake duct, opening onto the 78 in (1.98 m) fan
   const duct = [
-    [1.09, 7.35],
-    [0.99, 7.1],
-    [0.94, 6.78],
-    [0.93, 6.36],
+    [1.1, 7.36],
+    [1.045, 7.12],
+    [1.012, 6.8],
+    [1.0, 6.36],
   ];
   group.add(latheAlongX(duct, m.inlet, 56));
 
   // polished intake lip
-  const lip = makeMesh(new THREE.TorusGeometry(1.125, 0.068, 14, 72), m.chrome);
+  const lip = makeMesh(new THREE.TorusGeometry(1.118, 0.052, 14, 72), m.chrome);
   lip.rotation.y = Math.PI / 2;
-  lip.position.x = 7.385;
+  lip.position.x = NACELLE_FRONT_X + 0.012;
   group.add(lip);
 
   // thin panel seams on the cowl
-  for (const x of [5.93, 4.44]) {
+  for (const x of [5.93, 4.55]) {
     const ring = makeMesh(new THREE.TorusGeometry(nacelleOuterRadius(x) + 0.006, 0.011, 8, 64), m.chrome, {
       cast: false,
     });
@@ -1690,7 +1834,7 @@ function buildEngineSide(m, side) {
   }
 
   // dark fan backdrop
-  const backdrop = makeMesh(new THREE.CircleGeometry(0.94, 48), m.inlet);
+  const backdrop = makeMesh(new THREE.CircleGeometry(1.0, 48), m.inlet);
   backdrop.rotation.y = Math.PI / 2;
   backdrop.position.x = 6.35;
   group.add(backdrop);
@@ -1703,26 +1847,37 @@ function buildEngineSide(m, side) {
   // rotor
   const rotor = buildFanRotor(m);
   rotor.position.x = FAN_FACE_X;
+  // blade tips reach the 0.99 m fan radius of the LEAP-1C
+  rotor.scale.set(1, 1.05, 1.05);
   group.add(rotor);
 
   // bypass outlet annulus
-  const outlet = makeMesh(new THREE.RingGeometry(0.62, 1.01, 56), m.inlet);
+  const outlet = makeMesh(new THREE.RingGeometry(0.63, 0.955, 56), m.inlet);
   outlet.rotation.y = Math.PI / 2;
-  outlet.position.x = 3.615;
+  outlet.position.x = BYPASS_EXIT_X - 0.005;
   group.add(outlet);
 
-  // core exhaust plug and primary nozzle
+  // core cowl, primary nozzle and exhaust plug
   const coreProfile = [
-    [0.64, 4.9],
-    [0.635, 4.0],
-    [0.6, 3.55],
-    [0.56, 3.25],
-    [0.47, 2.92],
-    [0.22, 2.56],
-    [0.028, 2.44],
+    [0.66, 4.9],
+    [0.655, 4.0],
+    [0.63, BYPASS_EXIT_X],
+    [0.585, 3.15],
+    [0.52, 2.78],
   ];
   group.add(latheAlongX(coreProfile, m.heat, 56));
-  const coreCap = makeMesh(new THREE.CylinderGeometry(0.64, 0.64, 0.05, 40), m.fanDark);
+  const plugProfile = [
+    [0.4, 2.86],
+    [0.36, 2.62],
+    [0.24, 2.4],
+    [0.03, NACELLE_PLUG_TIP_X],
+  ];
+  group.add(latheAlongX(plugProfile, m.heat, 48));
+  const primaryExit = makeMesh(new THREE.RingGeometry(0.4, 0.52, 48), m.inlet);
+  primaryExit.rotation.y = Math.PI / 2;
+  primaryExit.position.x = 2.782;
+  group.add(primaryExit);
+  const coreCap = makeMesh(new THREE.CylinderGeometry(0.66, 0.66, 0.05, 40), m.fanDark);
   coreCap.rotation.z = Math.PI / 2;
   coreCap.position.x = 4.88;
   group.add(coreCap);
@@ -1731,13 +1886,16 @@ function buildEngineSide(m, side) {
   group.add(buildNacelleLabel(m, side));
 
   // Pylon: extruded side profile, shared across the thickness
+  // Heights follow the wing: the pylon top sits just inside the wing's lower
+  // surface and its belly just inside the fan cowl.
+  const pyl = WING_ROOT_Y + WING_DIHEDRAL * ENG_Z - 3.765;
   const pShape = new THREE.Shape();
-  pShape.moveTo(6.55, 3.22);
-  pShape.lineTo(3.45, 3.22);
-  pShape.quadraticCurveTo(2.85, 3.34, 2.18, 3.95);
-  pShape.lineTo(3.35, 3.99);
-  pShape.lineTo(6.05, 4.03);
-  pShape.quadraticCurveTo(6.62, 3.78, 6.94, 3.42);
+  pShape.moveTo(6.55, 3.22 + pyl);
+  pShape.lineTo(3.45, 3.22 + pyl);
+  pShape.quadraticCurveTo(2.85, 3.34 + pyl, 2.18, 3.95 + pyl);
+  pShape.lineTo(3.35, 3.99 + pyl);
+  pShape.lineTo(6.05, 4.03 + pyl);
+  pShape.quadraticCurveTo(6.62, 3.78 + pyl, 6.94, 3.42 + pyl);
   pShape.closePath();
   const pGeo = new THREE.ExtrudeGeometry(pShape, {
     depth: 0.44,
@@ -1775,9 +1933,10 @@ function buildEngines(m) {
 // Landing gear
 // ---------------------------------------------------------------------------
 
-function addWheel(parent, m, x, y, z, ringR, tubeR, hubR, hubW) {
+function addWheel(parent, m, x, y, z, ringR, tubeR, hubR, hubW, widthScale = 1) {
   const tire = makeMesh(new THREE.TorusGeometry(ringR, tubeR, 18, 48), m.rubber);
   tire.position.set(x, y, z);
+  tire.scale.z = widthScale;
   parent.add(tire);
 
   const hub = makeMesh(new THREE.CylinderGeometry(hubR, hubR, hubW, 32), m.hub);
@@ -1801,17 +1960,17 @@ function buildNoseGear(m) {
   const v = (x, y, z) => new THREE.Vector3(x - mount.x, y - mount.y, z - mount.z);
 
   addRod(g, v(NOSE_GEAR_X, 2.05, 0), v(NOSE_GEAR_X, 1.28, 0), 0.1, m.strut, 16);
-  addRod(g, v(NOSE_GEAR_X, 1.33, 0), v(NOSE_GEAR_X, 0.56, 0), 0.065, m.chrome, 16);
+  addRod(g, v(NOSE_GEAR_X, 1.33, 0), v(NOSE_GEAR_X, 0.46, 0), 0.065, m.chrome, 16);
   // drag brace
   addRod(g, v(NOSE_GEAR_X - 0.58, 1.84, 0.02), v(NOSE_GEAR_X - 0.02, 1.1, 0.02), 0.042, m.strut, 10);
   addRod(g, v(NOSE_GEAR_X - 0.58, 1.36, 0.02), v(NOSE_GEAR_X - 0.18, 1.16, 0.02), 0.028, m.metal, 8);
   // torque links on each side of the oleo
   for (const z of [-0.095, 0.095]) {
-    addRod(g, v(NOSE_GEAR_X, 1.03, z), v(NOSE_GEAR_X + 0.19, 0.86, z), 0.026, m.strut, 8);
-    addRod(g, v(NOSE_GEAR_X + 0.19, 0.86, z), v(NOSE_GEAR_X, 0.64, z), 0.026, m.strut, 8);
+    addRod(g, v(NOSE_GEAR_X, 0.98, z), v(NOSE_GEAR_X + 0.19, 0.79, z), 0.026, m.strut, 8);
+    addRod(g, v(NOSE_GEAR_X + 0.19, 0.79, z), v(NOSE_GEAR_X, 0.56, z), 0.026, m.strut, 8);
   }
   // axle and steering collar
-  addRod(g, v(NOSE_GEAR_X, 0.48, -0.38), v(NOSE_GEAR_X, 0.48, 0.38), 0.046, m.metal, 14);
+  addRod(g, v(NOSE_GEAR_X, 0.38, -0.33), v(NOSE_GEAR_X, 0.38, 0.33), 0.046, m.metal, 14);
   const collar = makeMesh(new THREE.CylinderGeometry(0.135, 0.135, 0.2, 20), m.strut);
   collar.position.set(0, 1.42 - mount.y, 0);
   g.add(collar);
@@ -1825,8 +1984,9 @@ function buildNoseGear(m) {
   lamp.position.set(0.173, 1.58 - mount.y, 0);
   g.add(lamp);
 
-  for (const z of [-0.29, 0.29]) {
-    addWheel(g, m, 0, 0.48 - mount.y, z, 0.32, 0.16, 0.19, 0.18);
+  // 30 × 8.8R15-class nose tyres, ~0.76 m diameter
+  for (const z of [-0.25, 0.25]) {
+    addWheel(g, m, 0, 0.38 - mount.y, z, 0.25, 0.13, 0.15, 0.17);
   }
   return { group: g, mount, kind: 'nose', side: 0 };
 }
@@ -1839,14 +1999,16 @@ function buildMainGear(m, side) {
   const v = (x, y, z) => new THREE.Vector3(x - mount.x, y - mount.y, z - mount.z);
 
   // oleo
-  addRod(g, v(MAIN_GEAR_X, 2.42, zc), v(MAIN_GEAR_X, 1.64, zc), 0.142, m.strut, 16);
-  addRod(g, v(MAIN_GEAR_X, 1.68, zc), v(MAIN_GEAR_X, 0.8, zc), 0.09, m.chrome, 16);
+  // trunnion sits in the wing box, just aft of the rear spar
+  addRod(g, v(MAIN_GEAR_X, 3.25, zc), v(MAIN_GEAR_X, 1.64, zc), 0.142, m.strut, 16);
+  addRod(g, v(MAIN_GEAR_X, 1.68, zc), v(MAIN_GEAR_X, 0.64, zc), 0.09, m.chrome, 16);
   // bogie beam, oriented spanwise
-  addRod(g, v(MAIN_GEAR_X, 0.76, zc - 0.58), v(MAIN_GEAR_X, 0.76, zc + 0.58), 0.074, m.strut, 14);
-  addRod(g, v(MAIN_GEAR_X, 0.76, zc - 0.73), v(MAIN_GEAR_X, 0.76, zc + 0.73), 0.06, m.metal, 14);
-  for (const dz of [-0.51, 0.51]) {
-    addRod(g, v(MAIN_GEAR_X, 0.76, zc + dz), v(MAIN_GEAR_X, 0.73, zc + dz), 0.085, m.strut, 12);
-    addWheel(g, m, 0, 0.73 - mount.y, zc + dz - mount.z, 0.55, 0.18, 0.385, 0.2);
+  // 46 × 17R20-class tyres (~1.17 m), wheels 0.927 m apart: 8.98 m outer track
+  addRod(g, v(MAIN_GEAR_X, 0.6, zc - 0.5), v(MAIN_GEAR_X, 0.6, zc + 0.5), 0.074, m.strut, 14);
+  addRod(g, v(MAIN_GEAR_X, 0.6, zc - 0.64), v(MAIN_GEAR_X, 0.6, zc + 0.64), 0.06, m.metal, 14);
+  for (const dz of [-0.4635, 0.4635]) {
+    addRod(g, v(MAIN_GEAR_X, 0.6, zc + dz), v(MAIN_GEAR_X, 0.585, zc + dz), 0.085, m.strut, 12);
+    addWheel(g, m, 0, 0.585 - mount.y, zc + dz - mount.z, 0.435, 0.15, 0.3, 0.3, 1.42);
   }
   // side stay to the fuselage
   const inner = -side;
@@ -1876,9 +2038,9 @@ function buildMainGear(m, side) {
     10
   );
   // brake torque lugs
-  for (const dz of [-0.51, 0.51]) {
+  for (const dz of [-0.4635, 0.4635]) {
     const lug = makeMesh(new THREE.BoxGeometry(0.16, 0.22, 0.08), m.metal);
-    lug.position.set(0.0, 0.73 - mount.y + 0.14, zc + dz - mount.z - side * 0.14);
+    lug.position.set(0.0, 0.585 - mount.y + 0.14, zc + dz - mount.z - side * 0.14);
     g.add(lug);
   }
   return { group: g, mount, kind: 'main', side };
@@ -1921,8 +2083,11 @@ function buildLights(m, parent) {
   const lights = [];
   lights.push(buildLight(m, parent, new THREE.Vector3(2.55, fuselageTopAt(2.55) + 0.06, 0), 0xff4c3e, 'beacon', 0.55));
   lights.push(buildLight(m, parent, new THREE.Vector3(7.7, fuselageBottomAt(7.7) - 0.04, 0), 0xff4c3e, 'beacon', 0.45));
-  lights.push(buildLight(m, parent, new THREE.Vector3(-1.88, 5.53, 17.72), 0xff4640, 'nav', 0.62));
-  lights.push(buildLight(m, parent, new THREE.Vector3(-1.88, 5.53, -17.72), 0x49e08b, 'nav', 0.62));
+  // navigation lights in the wingtip fairing, ahead of the winglet root
+  const navSt = evalWing(WINGLET_Z - 0.12);
+  const nav = (side) => new THREE.Vector3(navSt.le - 0.05, navSt.y + 0.02, side * (WINGLET_Z - 0.12));
+  lights.push(buildLight(m, parent, nav(1), 0xff4640, 'nav', 0.62));
+  lights.push(buildLight(m, parent, nav(-1), 0x49e08b, 'nav', 0.62));
   lights.push(buildLight(m, parent, new THREE.Vector3(-19.1, 5.55, 0), 0xffffff, 'strobe', 0.6));
   return lights;
 }
@@ -2105,10 +2270,8 @@ export function createAircraft({ anisotropy = 8 } = {}) {
   root.add(tailPart);
 
   // wing-body fairing
-  const fairing = makeMesh(new THREE.SphereGeometry(1, 56, 28), m.fairing);
+  const fairing = makeMesh(buildFairingGeometry(), m.fairing);
   fairing.name = 'wing-body-fairing';
-  fairing.scale.set(5.65, 0.94, 2.72);
-  fairing.position.set(1.85, 2.03, 0);
   root.add(fairing);
 
   // APU exhaust cone at the tail

@@ -55,7 +55,8 @@ const browser = cdpUrl
         '--use-angle=swiftshader',
       ],
     });
-const context = browser.contexts()[0];
+// A freshly launched browser has no default context; a CDP browser does.
+const context = browser.contexts()[0] ?? (await browser.newContext({ viewport: { width: 1440, height: 900 } }));
 let page;
 if (cdpUrl && process.env.CDP_REUSE === '1') {
   page = context.pages().find((p) => p.url().includes('4173')) || context.pages()[0];

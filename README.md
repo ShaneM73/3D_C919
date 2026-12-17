@@ -112,14 +112,28 @@ and Z is spanwise.
 | Nose wheel to nose | 5.28 m |
 | Engine centreline offset from fuselage centreline | 6.13 m |
 | Engine intake to nose | 12.08 m |
+| Fuselage width × height | 3.96 m × 4.166 m |
+| Wing area / sweep | ≈129 m² gross (126 m² reference), 25° quarter-chord, 28° leading edge |
+| Wing taper / dihedral | 0.246 reference taper, cranked trailing edge, 5° dihedral |
+| Winglet | Blended, ~55° cant; tip 5.5 m above ground; wing proper ≈33.6 m span |
+| Nacelle | 2.5 m diameter × 5.2 m long, 0.73 m ground clearance |
+| Lower fuselage (belly fairing) clearance | 1.54 m |
+| Main / nose tyres | ≈1.17 m (46 × 17R20 class) / ≈0.76 m; 8.98 m outer main-wheel span |
 | Seating | 158–192 seats, typically 3–3 in economy |
 | Range, STD / ER | 4,075 km / 5,555 km |
 | Powerplant | 2 × CFM LEAP-1C, 31,000 lbf max take-off thrust, 78 in fan |
 | Flight deck | 5 × 15.4 in displays, integrated sidestick, quiet-dark design |
 
-The wing is a lofted supercritical-style aerofoil with 24-point sections and twist; the fuselage is a
-156-ring variable-radius loft whose radome side profile is fitted to COMAC's official three-view, with an
-upswept tail cone and APU nozzle. The vertical fin,
+The wing is a lofted supercritical-style aerofoil with 24-point sections, aft-loaded camber, washout and
+a cranked planform: a straight 28° leading edge, an unswept inboard trailing edge out to a kink just
+outboard of the engine, and a ~17° outboard trailing edge. Its reference geometry (126 m², aspect ratio
+9.4, taper 0.246, 25° quarter-chord sweep) follows the C919 entry in the CHN-T1 benchmark paper, and the
+gross area is close to COMAC's 129.15 m². The blended winglet is a circular-arc blend out of the 5°
+dihedral plane into a short sail canted ~55°, solved so its tip lands at the 35.80 m span and the
+5.49 m tip ground clearance listed in the ACAP. The fuselage is a 156-ring variable-radius loft of the
+official 3.96 m × 4.166 m section whose radome side profile is fitted to COMAC's official three-view, with an
+upswept tail cone and APU nozzle. The LEAP-1C nacelle follows Safran/Nexcelle's 2.5 m × 5.2 m
+figures, and the shallow belly fairing matches the ACAP's 1.54 m lower-fuselage clearance. The vertical fin,
 stabilisers, LEAP-1C nacelles, 18-blade fan rotors, pylons and tricycle undercarriage are all generated
 from code.
 
@@ -257,6 +271,14 @@ Public references consulted:
   <https://commons.wikimedia.org/wiki/File:China_Eastern_Airlines_Comac_C919_(B-919G)_on_final_approach_towards_SHA.jpg>
 - CFM International — *The LEAP engine family* (LEAP-1C, 31,000 lbf, 78 in fan):
   <https://www.cfmaeroengines.com/leap>
+- Safran — *COMAC C919 nacelles* (LEAP-1C integrated propulsion system, 2.5 m diameter, 5.2 m length):
+  <https://www.safran-group.com/products-services/comac-c919-nacelles>
+- *单通道客机气动标模CHN-T1设计* (design of the CHN-T1 single-aisle airliner benchmark model), Acta
+  Aeronautica et Astronautica Sinica, 2018 — Table 1 C919 wing data (126 m², AR 9.396, taper 0.246,
+  24.97° quarter-chord sweep):
+  <https://html.rhhz.net/KQDLXXB/2018-03-505.htm>
+- ICAO APAC AOP/SG/8 WP/26 — *The airport characteristics of C919* (8.98 m outer main-wheel span):
+  <https://www.icao.int/sites/default/files/APAC/Meetings/2024/2024%20AOP-SG-8/3-Working%20Papers/WP26-AI9-THE-AIRPORT-CHARACTERISTICS-OF-C919.pdf>
 - Public reporting on the delivered C919 flight deck (5 × 15.4 in displays, sidestick, quiet-dark design)
   and on the COMAC prototype / China Eastern liveries.
 
