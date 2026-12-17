@@ -680,7 +680,9 @@ function applyTargets() {
   if (!state) return;
   const flying = state.mode === 'flight';
   state.gearTarget = flying ? 1 : state.gearDown ? 0 : 1;
-  state.fanTarget = flying || state.enginesOn ? (flying ? 21 : 2.2) : 0;
+  // 11.8 rad/s avoids the 18-blade stroboscopic alias that 21 rad/s produced
+  // at 60 fps (one blade pitch per frame made the fan look stationary).
+  state.fanTarget = flying || state.enginesOn ? (flying ? 11.8 : 2.2) : 0;
   state.powerTarget = flying || state.enginesOn ? (flying ? 1 : 0.38) : 0.12;
   if (controls) {
     controls.autoRotate = state.autoRotate;
@@ -1597,6 +1599,8 @@ function animate(now) {
     fanSpeed: state.fanTarget,
     power: state.powerTarget,
     gearTarget: state.gearTarget,
+    jetStrength:
+      fm * (state.mode === 'flight' || state.enginesOn ? 1 : 0) * (state.engineLabOpen ? 0 : 1),
   });
   if (labOpen && engineLab) engineLab.update(dt, state.time);
 
@@ -1718,6 +1722,8 @@ window.__C919__ = {
           target: controls?.target.toArray(),
           flightMix: state.flightMix,
           gear: aircraft?.getGear(),
+          jetFlowVisible: Boolean(aircraft?.jetFlow?.group.visible),
+          fanAngle: aircraft?.rotors?.[0]?.rotation.x ?? null,
           inspect: state.inspect,
           exploded: state.exploded,
           explodeAmount: state.explodeAmount,

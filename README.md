@@ -46,7 +46,8 @@ The modular entry point is [index.html](index.html), which loads `dist/c919.js` 
   original `Cloud Brocade / 云锦` concept. Fuselage art, fin decals, winglets, engine cowls and belly
   fairing all recolour together.
 - **Change environments** — `Hangar` is a dark studio with a lit display ring; `In flight` lifts the
-  gear, spools the fans, banks gently into a procedural cloudscape and broadens the orbit range.
+  gear, spins the fans with a gold spinner cue, streams white jet-exhaust traces, banks gently into a
+  procedural cloudscape and broadens the orbit range.
 - **Operate the systems** — retract/deploy the landing gear on the ground, start/stop the engines,
   enable auto-orbit, or reset the whole experience.
 - **Six camera presets** — Overview, Profile, Planform, Flight deck, Empennage and Gear view.
@@ -89,8 +90,12 @@ The modular entry point is [index.html](index.html), which loads `dist/c919.js` 
 
 ![C919 in flight above the clouds](docs/screenshots/flight.png)
 
+![C919 in flight — profile view with fan spinners and white exhaust trails](docs/screenshots/flight-profile.png)
+
 The cloud layer, sun glow, lighting, fog and gentle aircraft motion are all generated in the browser.
-Fans keep turning, nav lights pulse, and the gear folds away as flight mode settles in.
+Fans keep turning visibly (the flight spool runs at a non-aliasing speed with a gold spiral spinner cue),
+white dual-stream jet exhaust plumes and vapor particles stream from both engines, nav lights pulse, and
+the gear folds away as flight mode settles in.
 
 ## Aircraft reference data
 
@@ -197,7 +202,7 @@ pnpm inline
 exploded / cutaway transitions and material restoration, Engine Lab module selection / pause / airflow /
 collapse, pin/card navigation, flight mode and gear sequencing, system switches, orbit drag, wheel zoom,
 keyboard shortcuts, About dialog, tablet Studio slide-over, phone layout, reset, and the offline `file://`
-build with zero external requests. The final run passed **82 checks** with no console errors.
+build with zero external requests. The final run passed **84 checks** with no console errors.
 
 ```powershell
 # terminal 1

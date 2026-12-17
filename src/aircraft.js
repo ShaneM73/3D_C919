@@ -557,6 +557,12 @@ function buildMaterials(anisotropy) {
     metalness: 1.0,
     envMapIntensity: 1.2,
   });
+  m.spiral = new THREE.MeshStandardMaterial({
+    color: 0xe5b45e,
+    roughness: 0.26,
+    metalness: 0.86,
+    envMapIntensity: 1.0,
+  });
   m.metal = new THREE.MeshStandardMaterial({
     color: 0x89969f,
     roughness: 0.32,
@@ -1294,6 +1300,26 @@ function buildFanRotor(m) {
   spinnerRoot.rotation.z = -Math.PI / 2;
   spinnerRoot.position.x = -0.02;
   rotor.add(spinnerRoot);
+
+  // Gold spiral on the spinner: a rotation cue that, unlike evenly spaced fan
+  // blades, cannot alias into looking stationary at common screen refresh rates.
+  for (const [px, angle] of [
+    [0.05, 0.0],
+    [0.17, 1.15],
+    [0.29, 2.3],
+    [0.41, 3.45],
+  ]) {
+    const radius = Math.max(0.028, 0.235 * ((0.57 - px) / 0.62));
+    const arc = makeMesh(new THREE.TorusGeometry(radius, 0.013, 6, 22, 1.28), m.spiral, {
+      receive: false,
+    });
+    arc.rotation.y = Math.PI / 2;
+    arc.position.x = px;
+    const pivot = new THREE.Group();
+    pivot.rotation.x = angle;
+    pivot.add(arc);
+    rotor.add(pivot);
+  }
   return rotor;
 }
 
@@ -1893,6 +1919,148 @@ function buildLights(m, parent) {
 }
 
 // ---------------------------------------------------------------------------
+// In-flight jet exhaust: two additive plume shells plus drifting white vapor
+// particles. Only shown when the scene's flight mix is active.
+// ---------------------------------------------------------------------------
+
+function buildJetFlow(m) {
+  const group = new THREE.Group();
+  group.name = 'jet-exhaust-trails';
+  group.visible = false;
+
+  const uniforms = { uTime: { value: 0 }, uStrength: { value: 0 } };
+  const plumeMat = new THREE.ShaderMaterial({
+    uniforms,
+    vertexShader: [
+      'varying vec3 vN;',
+      'varying vec3 vV;',
+      'varying vec2 vUv;',
+      'void main() {',
+      '  vec4 mv = modelViewMatrix * vec4(position, 1.0);',
+      '  vN = normalize(normalMatrix * normal);',
+      '  vV = normalize(-mv.xyz);',
+      '  vUv = uv;',
+      '  gl_Position = projectionMatrix * mv;',
+      '}',
+    ].join('\n'),
+    fragmentShader: [
+      'uniform float uTime;',
+      'uniform float uStrength;',
+      'varying vec3 vN;',
+      'varying vec3 vV;',
+      'varying vec2 vUv;',
+      'void main() {',
+      '  float along = clamp(vUv.y, 0.0, 1.0);',
+      '  float start = smoothstep(0.0, 0.055, along);',
+      '  float fade = pow(1.0 - along, 1.7);',
+      '  float facing = smoothstep(0.0, 0.62, abs(dot(normalize(vN), normalize(vV))));',
+      '  float waves = 0.55 + 0.45 * sin(vUv.x * 52.0 + along * 21.0 - uTime * 5.5 + sin(along * 10.0 + uTime) * 1.2);',
+      '  float alpha = start * fade * facing * (0.3 + 0.16 * waves) * uStrength;',
+      '  vec3 col = mix(vec3(0.88, 0.95, 1.0), vec3(0.99, 1.0, 1.0), waves);',
+      '  gl_FragColor = vec4(col, alpha);',
+      '  #include <tonemapping_fragment>',
+      '  #include <colorspace_fragment>',
+      '}',
+    ].join('\n'),
+    transparent: true,
+    depthWrite: false,
+    side: THREE.DoubleSide,
+    blending: THREE.NormalBlending,
+  });
+  const plumeProfile = [
+    [0.64, 3.25],
+    [0.8, 2.0],
+    [0.92, 0.4],
+    [1.04, -1.4],
+    [1.24, -3.9],
+    [1.58, -7.2],
+    [2.15, -11.5],
+  ];
+  for (const side of [1, -1]) {
+    const plume = latheAlongX(plumeProfile, plumeMat, 44);
+    plume.position.set(0, ENG_Y, side * ENG_Z + 0);
+    plume.frustumCulled = false;
+    group.add(plume);
+  }
+
+  const COUNT = 300;
+  const startX = 3.22;
+  const length = 13.0;
+  const position = new Float32Array(COUNT * 3);
+  const color = new Float32Array(COUNT * 3);
+  const parts = [];
+  let seed = 0x919c;
+  const rnd = () => {
+    seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+    return seed / 4294967296;
+  };
+  for (let i = 0; i < COUNT; i++) {
+    parts.push({
+      side: i % 2 === 0 ? 1 : -1,
+      t: rnd(),
+      speed: lerp(0.26, 0.48, rnd()),
+      angle: rnd() * Math.PI * 2,
+      radius: 0.16 + Math.pow(rnd(), 0.72) * 0.7,
+      wobble: rnd() * Math.PI * 2,
+      drift: (rnd() - 0.5) * 0.5,
+    });
+  }
+  const geometry = new THREE.BufferGeometry();
+  geometry.setAttribute('position', new THREE.BufferAttribute(position, 3));
+  geometry.setAttribute('color', new THREE.BufferAttribute(color, 3));
+  const particleMat = new THREE.PointsMaterial({
+    map: m.glowTexture,
+    size: 0.85,
+    sizeAttenuation: true,
+    vertexColors: true,
+    transparent: true,
+    opacity: 1.0,
+    depthWrite: false,
+    blending: THREE.AdditiveBlending,
+    toneMapped: false,
+    alphaTest: 0.001,
+  });
+  const particles = new THREE.Points(geometry, particleMat);
+  particles.name = 'jet-vapor-particles';
+  particles.frustumCulled = false;
+  group.add(particles);
+  const baseColor = [0.82, 0.93, 1.0];
+
+  function update(dt, time, strength = 0) {
+    const s = clamp(strength);
+    group.visible = s > 0.012;
+    uniforms.uTime.value = time;
+    uniforms.uStrength.value = s;
+    if (!group.visible) return;
+    for (let i = 0; i < COUNT; i++) {
+      const p = parts[i];
+      p.t = (p.t + dt * p.speed * (0.66 + 0.55 * s)) % 1;
+      const d = p.t;
+      const x = startX - d * length;
+      const radial =
+        p.radius * (1 + d * (0.32 + 0.42 * p.radius)) +
+        Math.sin(d * 15 + p.wobble) * 0.06 * d;
+      const ang = p.angle + d * 0.55 + Math.sin(d * 8 + p.wobble) * 0.15;
+      const i3 = i * 3;
+      position[i3] = x;
+      position[i3 + 1] = ENG_Y + Math.sin(ang) * radial + d * 0.22;
+      position[i3 + 2] =
+        p.side * ENG_Z + Math.cos(ang) * radial + Math.sin(d * 6 + p.wobble) * 0.16 * d * p.drift;
+      const fade = Math.min(1, d / 0.055) * Math.pow(1 - d, 1.25) * s;
+      const twinkle = 0.86 + 0.14 * Math.sin(time * 6.5 + p.wobble);
+      const f = fade * twinkle;
+      color[i3] = baseColor[0] * f;
+      color[i3 + 1] = baseColor[1] * f;
+      color[i3 + 2] = baseColor[2] * f;
+    }
+    geometry.attributes.position.needsUpdate = true;
+    geometry.attributes.color.needsUpdate = true;
+  }
+
+  return { group, update, particles, plumeMat, uniforms };
+}
+
+// ---------------------------------------------------------------------------
 // Public factory
 // ---------------------------------------------------------------------------
 
@@ -1969,6 +2137,10 @@ export function createAircraft({ anisotropy = 8 } = {}) {
 
   // navigation lights
   const lights = buildLights(m, root);
+
+  // white jet exhaust trails, shown by the flight environment
+  const jetFlow = buildJetFlow(m);
+  root.add(jetFlow.group);
 
   // Clipping plane for the cabin cutaway: removes the near-port shell so the
   // six-abreast cabin and flight deck can be seen from the hero camera.
@@ -2150,7 +2322,7 @@ export function createAircraft({ anisotropy = 8 } = {}) {
     applyGearVisual();
   }
 
-  function update(dt, time, { fanSpeed, power, gearTarget } = {}) {
+  function update(dt, time, { fanSpeed, power, gearTarget, jetStrength } = {}) {
     state.time = time;
     if (gearTarget !== undefined) state.gearTarget = gearTarget;
     state.gear += (state.gearTarget - state.gear) * (1 - Math.pow(0.001, dt * 1.28));
@@ -2182,6 +2354,7 @@ export function createAircraft({ anisotropy = 8 } = {}) {
       const sc = l.baseScale * (0.75 + intensity * 0.1);
       l.sprite.scale.setScalar(sc);
     }
+    if (jetStrength !== undefined) jetFlow.update(dt, time, jetStrength);
   }
 
   setLivery('comac');
@@ -2196,6 +2369,7 @@ export function createAircraft({ anisotropy = 8 } = {}) {
     gearParts,
     rotors: engines.rotors,
     coreRotors: engines.coreRotors,
+    jetFlow,
     lights,
     state,
     setLivery,

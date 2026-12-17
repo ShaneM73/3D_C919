@@ -193,7 +193,13 @@ try {
   await page.locator('.mode-btn[data-mode="flight"]').click();
   await waitFor('window.__C919__.getState().flightMix > 0.96');
   s = await getState();
-  check(s.mode === 'flight' && s.gearTarget === 1 && s.fanTarget > 15, 'flight mode retracts gear and commands flight thrust');
+  check(s.mode === 'flight' && s.gearTarget === 1 && s.fanTarget > 8 && s.fanTarget < 16, 'flight mode retracts gear and commands flight thrust without blade aliasing');
+  await wait(250);
+  const spinA = await snapshot();
+  await wait(750);
+  const spinB = await snapshot();
+  check(spinB.jetFlowVisible === true, 'flight mode shows the white jet exhaust flow');
+  check(Math.abs(spinB.fanAngle - spinA.fanAngle) > 0.05, 'flight mode visibly rotates the fan assembly');
   await waitFor('window.__C919__.snapshot().gear > 0.9');
   check((await page.locator('#toggleGear').isDisabled()) && (await page.locator('#toggleEngines').isDisabled()), 'gear and engine switches lock while in flight');
   check((await page.locator('body').getAttribute('class') || '').includes('is-flight'), 'body reflects flight environment');
