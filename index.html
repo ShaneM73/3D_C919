@@ -65,6 +65,7 @@
       <div id="hotspots" aria-label="Aircraft design features"></div>
       <div id="explodedLabels" aria-hidden="true"></div>
       <div id="engineHotspots" aria-label="Engine module shortcuts"></div>
+      <div id="interiorHotspots" aria-label="Cabin and flight-deck shortcuts"></div>
 
       <div class="inspect-badge glass" id="inspectBadge" hidden>
         <span class="inspect-badge-dot"></span>
@@ -145,6 +146,11 @@
                 <span>Engine Lab · LEAP-1C teardown</span>
                 <span class="inspect-new">LIVE</span>
               </button>
+              <button class="inspect-btn inspect-btn-wide" type="button" data-inspect="interior" aria-pressed="false" title="Walk through the cabin layouts and sit in the flight deck  [I]">
+                <svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M5 19V9.5a2.5 2.5 0 0 1 2.5-2.5H9a2 2 0 0 1 2 2V19M13 19V9.5A2.5 2.5 0 0 1 15.5 7H17a2 2 0 0 1 2 2V19M3.5 19h17" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/><path d="M5 14h6M13 14h6" stroke="currentColor" stroke-width="1.35" stroke-linecap="round"/></svg>
+                <span>Interior · Cabin &amp; flight deck</span>
+                <span class="inspect-new">NEW</span>
+              </button>
             </div>
           </div>
 
@@ -187,6 +193,7 @@
 
         <nav class="view-dock glass" id="viewDock" aria-label="Camera views"></nav>
         <nav class="engine-dock glass" id="engineDock" aria-label="Engine lab controls" hidden></nav>
+        <nav class="engine-dock interior-dock glass" id="interiorDock" aria-label="Cabin and flight deck controls" hidden></nav>
 
         <div class="interaction-hint" aria-hidden="true">
           <span>DRAG TO ORBIT</span><i></i><span>SCROLL TO ZOOM</span><i></i><span>SELECT A NODE TO INSPECT</span>
@@ -242,6 +249,11 @@
                 manufacturing bill of materials.
               </p>
               <p>
+                Inside, the cabin follows COMAC’s published layouts (158 to 174 seats shown, 164 as flown by
+                China Eastern) and the flight deck carries the five-display “T” panel, side-sticks, overhead
+                panel and pedestal; display contents and switch layouts are illustrative.
+              </p>
+              <p>
                 Externally, the nose follows the drooping, gently tapered side profile measured from COMAC’s
                 C919 three-view drawing, and the cockpit uses the type’s four-pane layout: two large
                 windshields that nearly meet at the crown, plus one broad side window per pilot.
@@ -260,6 +272,7 @@
                 <li><b>Features</b> — click a numbered node on the aircraft, the dots, or the arrows on the feature card.</li>
                 <li><b>Views</b> — use the camera dock or keys <kbd>1</kbd>–<kbd>6</kbd>.</li>
                 <li><b>Technical inspection</b> — Studio → Technical Inspection, or keys <kbd>X</kbd> X-Ray, <kbd>E</kbd> exploded, <kbd>C</kbd> cutaway, <kbd>L</kbd> Engine Lab. <kbd>Esc</kbd> exits.</li>
+                <li><b>Interior</b> — <kbd>I</kbd> opens the cabin and flight deck: pick a zone from the dock or the tags, switch between the 158 / 164 / 168 / 174-seat layouts, and drag to look around the cockpit.</li>
                 <li><b>Engine Lab</b> — pick a module from the dock or aircraft tags; use Explode, Pause/Play and Airflow, or <kbd>Space</kbd> to pause. ‹ › on the card step through modules.</li>
                 <li><b>Systems</b> — <kbd>G</kbd> landing gear, <kbd>F</kbd> hangar/flight, <kbd>O</kbd> auto-orbit, <kbd>R</kbd> reset.</li>
               </ul>

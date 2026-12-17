@@ -110,8 +110,8 @@ try {
   check((await page.locator('.hotspot').count()) === 6, 'six aircraft hotspots exist');
   check((await page.locator('.view-btn').count()) === 6, 'six camera presets exist');
   check((await page.locator('.livery-btn').count()) === 3, 'three liveries exist');
-  check((await page.locator('.inspect-btn').count()) === 5, 'five inspection modes exist');
-  check((await page.locator('.engine-module').count()) === 7, 'seven Engine Lab modules exist');
+  check((await page.locator('.inspect-btn').count()) === 6, 'six inspection modes exist (incl. Engine Lab and Interior)');
+  check((await page.locator('#engineDock .engine-module').count()) === 7, 'seven Engine Lab modules exist');
   check((await page.locator('#loader').isHidden()) || (await page.evaluate(() => getComputedStyle(document.getElementById('loader')).visibility === 'hidden')), 'loader has cleared');
   let s = await getState();
   check(s.ready && s.livery === 'comac' && s.mode === 'hangar' && s.preset === 'overview', 'initial state is COMAC / hangar / overview');
@@ -306,6 +306,48 @@ try {
   check(await page.evaluate(() => window.__C919__.debug().aircraft.root.visible === true), 'aircraft root is visible again after Engine Lab');
   await page.evaluate(() => window.__C919__.reset());
   await wait(250);
+
+  section('Interior · cabin & flight deck');
+  await page.locator('.inspect-btn[data-inspect="interior"]').click();
+  await waitFor('window.__C919__.getState().inspect === "interior"');
+  await waitTween(60000);
+  let snap = await snapshot();
+  check(snap.interior.zone === 'layout' && snap.interior.config === 'c164', 'Interior opens on the 164-seat China Eastern layout');
+  check(snap.interior.seatCount === 164, 'cabin layout builds exactly 164 seats (8 J + 156 Y)');
+  check(snap.interior.linerVisible && snap.interior.deckOpen, 'plan view shows the lining with the crown lifted off');
+  check((await page.locator('body').getAttribute('class') || '').includes('is-interior'), 'body receives the interior class');
+  check((await page.locator('#interiorDock').isVisible()) && (await page.locator('#viewDock').isHidden()), 'interior dock replaces the camera dock');
+  check(await page.evaluate(() => { const m = window.__C919__.debug().aircraft.materials; return m.body.clippingPlanes.length === 2 && m.body.clipIntersection === true; }), 'crown clipping is applied to the fuselage skin');
+  check((await page.locator('.interior-hotspot.is-visible').count()) >= 3, 'cabin zone tags appear over the plan view');
+  await screenshotIfWanted('interior-cabin.png');
+  for (const [id, seats] of [['c158', 158], ['c168', 168], ['c174', 174]]) {
+    await page.locator(`.cabin-config[data-cabin-config="${id}"]`).click();
+    await wait(200);
+    check((await snapshot()).interior.seatCount === seats, `${seats}-seat layout rebuilds the cabin`);
+  }
+  await page.locator('.cabin-config[data-cabin-config="c164"]').click();
+  await page.locator('.interior-zone[data-interior-zone="deck"]').click();
+  await waitTween(60000);
+  snap = await snapshot();
+  check(snap.interior.zone === 'deck' && snap.interior.deckOpen === false, 'flight deck view keeps the cockpit roof on');
+  check((await page.locator('#featureTitle').textContent()) === 'Two-crew flight deck', 'feature card switches to the flight deck');
+  check(await page.evaluate(() => window.__C919__.debug().camera.fov > 50), 'cockpit views open up to a wide lens');
+  check(snap.camera[0] > 15 && snap.camera[0] < 17.5, 'camera sits inside the flight deck');
+  await screenshotIfWanted('interior-flight-deck.png');
+  await page.locator('#featureNext').click();
+  await waitTween(60000);
+  check((await getState()).interiorZone === 'panel' && (await page.locator('.interior-hotspot.is-visible').count()) >= 1, 'card arrows step to the instrument panel and its tags');
+  await screenshotIfWanted('interior-displays.png');
+  await page.keyboard.press('Escape');
+  await waitFor('window.__C919__.getState().inspect === "exterior"');
+  await waitTween(60000);
+  check(await page.evaluate(() => { const d = window.__C919__.debug(); const m = d.aircraft.materials; return d.aircraft.parts.liner.visible === false && m.body.clippingPlanes.length === 0 && d.controls.minDistance > 8; }), 'Escape leaves the interior and restores skin, lining and camera limits');
+  await page.keyboard.press('i');
+  await waitFor('window.__C919__.getState().inspect === "interior"');
+  check(true, 'I key opens the interior view');
+  await page.evaluate(() => window.__C919__.reset());
+  await wait(300);
+  check((await getState()).inspect === 'exterior', 'reset leaves the interior view');
 
   section('About dialog');
   await page.locator('#aboutBtn').click();

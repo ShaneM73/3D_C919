@@ -65,6 +65,10 @@ The modular entry point is [index.html](index.html), which loads `dist/c919.js` 
   annular Combustor, HP turbine, LP turbine, Exhaust & bypass duct) with rotating spools, pulsing combustion
   glow, animated bypass/core airflow particles, clickable module tags, a story card per module, and
   Explode / Pause-Play / Airflow controls. Press `Space` to pause, `Esc` to exit.
+- **Interior · cabin & flight deck** — lifts the crown off the cabin to show the seat map, and lets you
+  sit in the flight deck. Eleven zones (five cabin, six flight deck) each have a camera, a tag and a story card.
+  Switch between COMAC's 158 / 164 / 168 / 174-seat layouts; the 164-seat two-class cabin is the one
+  China Eastern flies (8 business 2-2 + 156 economy 3-3).
 - **Works responsively** — editorial rail + Studio slide-over on tablets; a compact bottom card, icon dock
   and off-canvas Studio on phones, with portrait-aware camera framing.
 - **Open the About & sources dialog** for accuracy notes, controls, public references and disclaimers.
@@ -83,6 +87,7 @@ The modular entry point is [index.html](index.html), which loads `dist/c919.js` 
 | Reset everything | Reset button or brand | `R` |
 | X-Ray / exploded / cutaway | Studio → Technical Inspection | `X` / `E` / `C` |
 | Engine Lab | Studio → Engine Lab | `L` |
+| Interior (cabin & flight deck) | Studio → Interior | `I` |
 | Pause mechanism (Engine Lab) | Dock → Pause | `Space` |
 | Close dialog / Studio | ✕ button or backdrop | `Esc` |
 
@@ -148,6 +153,44 @@ sloping crown with a thin centre post.
 
 ![China Eastern nose detail — measured C919 radome profile, four-pane glazing and readable titles](docs/screenshots/nose-detail.png)
 
+## Interior: cabin layouts and flight deck
+
+![Cabin plan view — 164-seat two-class layout](docs/screenshots/interior-cabin.png)
+
+![Sitting in the C919 flight deck](docs/screenshots/interior-flight-deck.png)
+
+**Cabin.** The interior mode lifts the crown off above the window belt so you can see the floor plan.
+Seats are built from the published pitches on COMAC's cabin-layout slide:
+
+| Layout | Business (2-2) | Economy (3-3) |
+| --- | --- | --- |
+| 158 · two-class | 8 @ 38 in | 150 @ 32 in |
+| 164 · two-class (China Eastern, first delivery) | 8 @ 41 in | 156 @ 30 in |
+| 168 · single-class | — | 168 @ 32 in |
+| 174 · single-class | — | 174 @ 30 in |
+
+COMAC lists a 192-seat high-density layout too; it isn't modelled because its pitch isn't published.
+Economy uses 18 in seats with an 18.5 in middle seat, as COMAC showed on the C919 cabin mock-up. Rows
+next to the two overwing exits on each side open up a passage of at least 13 in (0.33 m), as Type III
+exits require. The forward galley and lavatory sit behind the flight-deck door. Two lavatories sit
+ahead of the L2/R2 doors and the aft galley sits ahead of the rear pressure bulkhead, which makes three
+lavatories in total. A lining inside the fuselage carries the windows and the door and exit outlines.
+
+**Flight deck.** The four-pane windshield is cut through the lining, so you look out through the real
+pane outlines. Inside:
+- Five 15.4 in displays in a T: a primary flight display outboard and a navigation or engine display
+  inboard for each pilot, plus a systems/checklist display low in the centre.
+- The standby instrument and the gear lever between the inner displays.
+- The glareshield, with the flight control panel, EFIS panels and master warning/caution lights.
+- Head-up display combiners.
+- The forward and aft overhead panel.
+- The centre pedestal, with thrust, speedbrake and flap levers, radio panels and the parking brake.
+- Side-sticks, steering tillers and EFBs on the side consoles.
+- Rudder pedals and a fold-down observer seat.
+
+The cockpit camera switches to a wide lens. Display contents, switch layouts and furniture sizes are
+illustrative, not COMAC drawings.
+
 ## More screenshots
 
 | Cloud Brocade concept livery | Planform view |
@@ -206,7 +249,8 @@ src/
   aircraft.js              procedural airframe, materials, engine, gear, lights
   engine-lab.js            standalone LEAP-1C Engine Lab mechanism & airflow
   textures.js              livery artwork, canvas maps, floor/sky textures
-  data.js                  reference specs, hotspots, liveries, camera presets, copy
+  interior.js              cabin layouts, galleys/lavs, bulkheads and the flight deck
+  data.js                  reference specs, hotspots, liveries, cabin layouts, interior zones, copy
   styles.css               responsive UI, panels, hotspots, loader, About dialog
 tools/
   build.mjs                esbuild bundle + standalone inline build
@@ -226,9 +270,10 @@ pnpm inline
 
 `tools/check.mjs` exercises the actual page in Chrome/Edge: initial render, all three liveries, X-ray /
 exploded / cutaway transitions and material restoration, Engine Lab module selection / pause / airflow /
-collapse, pin/card navigation, flight mode and gear sequencing, system switches, orbit drag, wheel zoom,
+collapse, interior cabin layouts and flight deck, pin/card navigation, flight mode and gear sequencing, system switches, orbit drag, wheel zoom,
 keyboard shortcuts, About dialog, tablet Studio slide-over, phone layout, reset, and the offline `file://`
-build with zero external requests. The final run passed **84 checks** with no console errors.
+build with zero external requests, plus the interior view (layout switching and seat counts, crown clipping,
+flight-deck camera and lens, zone tags, exit). The final run passed **102 checks** with no console errors.
 
 ```powershell
 # terminal 1
@@ -279,6 +324,18 @@ Public references consulted:
   <https://html.rhhz.net/KQDLXXB/2018-03-505.htm>
 - ICAO APAC AOP/SG/8 WP/26 — *The airport characteristics of C919* (8.98 m outer main-wheel span):
   <https://www.icao.int/sites/default/files/APAC/Meetings/2024/2024%20AOP-SG-8/3-Working%20Papers/WP26-AI9-THE-AIRPORT-CHARACTERISTICS-OF-C919.pdf>
+- ICAO APAC AOP/SG/8 (2024) — COMAC presentation *The airport characteristics of C919*, cabin-layout
+  slide (158 / 164 / 168 / 174 / 192 seats and pitches):
+  <https://www.icao.int/sites/default/files/APAC/Meetings/2024/2024%20AOP-SG-8/3-Working%20Papers/WP26-THE-AIRPORT-CHARACTERISTICS-OF-C919-presentation.pdf>
+- China News Service via Sohu (9 Dec 2022) — first delivered C919: 164 seats (8 business + 156 economy),
+  five 15.4 in displays, integrated side-sticks, quiet-dark flight deck:
+  <https://m.sohu.com/a/615567399_123753>
+- Sina / Beijing News (Zhuhai 2010 mock-up) — "T" layout flight deck, side-stick, EFB on the side
+  consoles, head-up display, 18.5 in middle economy seat: <https://finance.sina.cn/sa/2010-11-16/detail-ikftssan8968422.d.html>
+- Sohu, *C919 驾驶舱目前最详细解读* — five displays in a T, standby instrument and gear lever in the centre,
+  forward/aft overhead and pedestal contents: <https://www.sohu.com/a/259408587_374749>
+- Aviation Week / ATW — C919 dual upward-hinging overwing exits:
+  <https://atwonline.com/shownews/singapore-airshow/comac-shares-more-details-c919-family-configurations>
 - Public reporting on the delivered C919 flight deck (5 × 15.4 in displays, sidestick, quiet-dark design)
   and on the COMAC prototype / China Eastern liveries.
 

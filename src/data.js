@@ -287,3 +287,201 @@ export const ENGINE_MODULES = [
     facts: ['Core nozzle + plug', 'Bypass stream', 'Two-stream exhaust'],
   },
 ];
+
+// ---------------------------------------------------------------------------
+// Interior: cabin layouts and flight-deck zones
+// ---------------------------------------------------------------------------
+// Layouts from COMAC's C919 cabin-layout slide (ICAO APAC AOP/SG/8, 2024).
+// The 164-seat two-class layout is the one China Eastern took on the first
+// delivered aircraft (8 business + 156 economy).
+
+export const CABIN_CONFIGS = [
+  {
+    id: 'c158',
+    label: '158',
+    name: '158 · two-class',
+    business: { rows: 2, pitch: 38 },
+    economy: { rows: 25, pitch: 32 },
+  },
+  {
+    id: 'c164',
+    label: '164',
+    name: '164 · two-class (China Eastern)',
+    business: { rows: 2, pitch: 41 },
+    economy: { rows: 26, pitch: 30 },
+  },
+  {
+    id: 'c168',
+    label: '168',
+    name: '168 · single-class',
+    business: null,
+    economy: { rows: 28, pitch: 32 },
+  },
+  {
+    id: 'c174',
+    label: '174',
+    name: '174 · single-class',
+    business: null,
+    economy: { rows: 29, pitch: 30 },
+  },
+];
+
+export const DEFAULT_CABIN_CONFIG = 'c164';
+
+// Each zone has a tag anchor and a camera pose (aircraft metres). `deck`
+// zones view from inside the closed flight deck; cabin zones open the crown.
+export const INTERIOR_ZONES = [
+  {
+    id: 'layout',
+    group: 'cabin',
+    num: 'C1',
+    short: 'Layout',
+    kicker: 'CABIN · 客舱布局',
+    title: 'Cabin layout',
+    zh: '客舱座位布局',
+    body: '',
+    facts: [],
+    anchor: [1.0, 4.95, 0],
+    view: { pos: [-9.5, 31, 15.5], target: [1.4, 3.4, 0] },
+  },
+  {
+    id: 'front',
+    group: 'cabin',
+    num: 'C2',
+    short: 'Forward',
+    kicker: 'FORWARD CABIN · 前舱',
+    title: 'Forward galley & business',
+    zh: '前厨房与公务舱',
+    body:
+      'Behind the flight-deck door are the forward galley on the right, a lavatory on the left and the L1/R1 doors. In two-class layouts business class follows, 2-2 with wide armrests; China Eastern’s cradle-style seats recline to about 120°.',
+    facts: ['2-2 business', '38–41 in pitch', 'Galley + lavatory'],
+    anchor: [14.05, 4.55, -1.1],
+    view: { pos: [7.4, 8.6, 5.8], target: [12.4, 3.4, 0] },
+  },
+  {
+    id: 'economy',
+    group: 'cabin',
+    num: 'C3',
+    short: 'Economy',
+    kicker: 'MAIN CABIN · 经济舱',
+    title: 'Six-abreast economy',
+    zh: '3-3 经济舱',
+    body:
+      'Six abreast, 3-3, either side of one aisle. The cabin is about 3.9 m wide and 2.25 m high, and COMAC used the extra width to make the middle seat about 18.5 in (47 cm) wide — half an inch more than on other single-aisles.',
+    facts: ['3-3 seating', '18.5 in middle seat', '30–32 in pitch'],
+    anchor: [5.4, 4.3, 1.55],
+    view: { pos: [-1.6, 8.2, 4.8], target: [5.0, 3.4, 0] },
+  },
+  {
+    id: 'exits',
+    group: 'cabin',
+    num: 'C4',
+    short: 'Exits',
+    kicker: 'DOORS & EXITS · 舱门与应急出口',
+    title: 'Doors & overwing exits',
+    zh: '登机门与翼上应急出口',
+    body:
+      'Two floor-level doors on each side — L1/R1 forward and L2/R2 aft, each with an evacuation slide — and two upward-hinging overwing emergency exits per side over the wing box. The rows beside the overwing exits are spaced wider to keep the escape path clear.',
+    facts: ['4 doors', '4 overwing exits', 'Slides at doors'],
+    anchor: [0.7, 4.45, 1.85],
+    view: { pos: [0.7, 8.4, -5.4], target: [0.7, 3.5, 1.3] },
+  },
+  {
+    id: 'aft',
+    group: 'cabin',
+    num: 'C5',
+    short: 'Aft',
+    kicker: 'AFT CABIN · 后舱',
+    title: 'Aft galley & lavatories',
+    zh: '后厨房与洗手间',
+    body:
+      'The aft galley runs across the narrowing tail ahead of the rear pressure bulkhead, with two lavatories just forward of the L2/R2 doors. With the forward one, the cabin has three lavatories.',
+    facts: ['3 lavatories', 'Aft galley', 'L2 / R2 doors'],
+    anchor: [-11.55, 4.65, 1.1],
+    view: { pos: [-5.8, 8.6, 4.8], target: [-12.0, 3.4, 0] },
+  },
+  {
+    id: 'deck',
+    group: 'deck',
+    num: 'F1',
+    short: 'Flight deck',
+    kicker: 'FLIGHT DECK · 驾驶舱',
+    title: 'Two-crew flight deck',
+    zh: '双人制驾驶舱',
+    body:
+      'Two pilots sit behind four large windshield panes — two broad windshields and one side window each — instead of the usual six. Fly-by-wire controls, integrated side-sticks, five 15.4-inch displays and a “quiet-dark” philosophy keep the deck uncluttered; an observer seat folds down behind.',
+    facts: ['2 crew + observer', '4-pane windshield', 'Fly-by-wire'],
+    anchor: [15.9, 4.95, 0.62],
+    view: { pos: [15.2, 5.05, 0.0], target: [17.4, 4.45, 0] },
+  },
+  {
+    id: 'panel',
+    group: 'deck',
+    num: 'F2',
+    short: 'Displays',
+    kicker: 'MAIN PANEL · 主仪表板',
+    title: 'Five displays in a T',
+    zh: '5 块显示器 T 型布局',
+    body:
+      'Five 15.4-inch LCDs form a T. Each pilot has a primary flight display outboard and a navigation display inboard; the fifth, low in the centre, shows systems pages and electronic checklists. Any screen can take over another’s format. Between the inner screens sit the standby instrument and the landing-gear lever.',
+    facts: ['5 × 15.4 in LCD', 'T layout', 'Standby + gear lever'],
+    anchor: [17.24, 4.5, -0.66],
+    view: { pos: [16.25, 4.82, -0.3], target: [17.3, 4.22, -0.1] },
+  },
+  {
+    id: 'glareshield',
+    group: 'deck',
+    num: 'F3',
+    short: 'Glareshield',
+    kicker: 'GLARESHIELD · 遮光板',
+    title: 'Glareshield & HUD',
+    zh: '遮光板与平视显示器',
+    body:
+      'Along the glareshield: the flight control panel for autopilot and autothrust (speed, heading, altitude, vertical speed) in the centre, an EFIS control panel for each pilot, and master warning and caution lights at each end. A head-up display combiner hangs in front of the pilot’s eyes.',
+    facts: ['Flight control panel', 'EFIS panels', 'Head-up display'],
+    anchor: [17.2, 4.68, 0],
+    view: { pos: [16.25, 4.85, 0.32], target: [17.25, 4.6, -0.1] },
+  },
+  {
+    id: 'overhead',
+    group: 'deck',
+    num: 'F4',
+    short: 'Overhead',
+    kicker: 'OVERHEAD PANEL · 顶板',
+    title: 'Forward & aft overhead',
+    zh: '前顶板与后顶板',
+    body:
+      'Flight-control, navigation-source, air-conditioning, electrical, wiper, lighting, windshield and wing anti-ice, APU-start and engine-start switches live overhead. In the “quiet-dark” scheme nothing is lit when every system is normal.',
+    facts: ['Forward + aft panel', 'Quiet-dark', 'APU / engine start'],
+    anchor: [16.2, 5.55, 0.25],
+    view: { pos: [16.85, 4.6, -0.38], target: [16.05, 5.65, 0.05] },
+  },
+  {
+    id: 'pedestal',
+    group: 'deck',
+    num: 'F5',
+    short: 'Pedestal',
+    kicker: 'CENTRE PEDESTAL · 中央操纵台',
+    title: 'Centre pedestal',
+    zh: '中央操纵台',
+    body:
+      'The forward pedestal carries the two thrust levers, the speedbrake and flap levers and the radio and communication panels. Further aft are the parking brake, cockpit-door lock and ram-air turbine switches.',
+    facts: ['2 thrust levers', 'Flaps · speedbrake', 'Park brake · RAT'],
+    anchor: [16.55, 4.32, 0],
+    view: { pos: [15.95, 5.05, -0.5], target: [16.55, 4.15, 0] },
+  },
+  {
+    id: 'sidestick',
+    group: 'deck',
+    num: 'F6',
+    short: 'Side-stick',
+    kicker: 'SIDE CONSOLES · 侧操纵台',
+    title: 'Side-sticks & EFB',
+    zh: '侧杆与电子飞行包',
+    body:
+      'An integrated side-stick on each outboard console flies the aircraft through the fly-by-wire system, with the nose-wheel steering tiller beside it. An electronic flight bag on each side console holds charts and performance data, and a fold-out table sits in front of each pilot.',
+    facts: ['Side-stick × 2', 'Steering tiller', 'EFB'],
+    anchor: [16.72, 4.42, -1.0],
+    view: { pos: [15.95, 4.95, -0.25], target: [16.75, 4.25, -0.98] },
+  },
+];

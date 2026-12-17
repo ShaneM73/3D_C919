@@ -1,10 +1,20 @@
 import * as THREE from 'three';
-import { LIVERIES } from './data.js';
+import { LIVERIES, CABIN_CONFIGS, DEFAULT_CABIN_CONFIG } from './data.js';
+import {
+  CABIN_FLOOR_Y,
+  CABIN_AFT_X,
+  DECK_BULKHEAD_X,
+  createInteriorMaterials,
+  buildCabinLayout,
+  buildFlightDeck,
+  buildBulkhead,
+} from './interior.js';
 import {
   createFuselageTexture,
   createFinDecalTexture,
   createNacelleLabelTexture,
   createGlowTexture,
+  createInteriorLinerTexture,
   PLANE_LENGTH,
 } from './textures.js';
 
@@ -215,7 +225,7 @@ function buildFairingGeometry() {
   return geo;
 }
 
-function buildFuselageGeometry(xStart = BODY_TAIL_X, xEnd = L2, N = 64) {
+function buildFuselageGeometry(xStart = BODY_TAIL_X, xEnd = L2, N = 64, inset = 0) {
   const SEG = 72;
   const positions = [];
   const uvs = [];
@@ -227,7 +237,7 @@ function buildFuselageGeometry(xStart = BODY_TAIL_X, xEnd = L2, N = 64) {
     const p = fuselageAt(x);
     for (let j = 0; j <= SEG; j++) {
       const alpha = -Math.PI + (2 * Math.PI * j) / SEG;
-      positions.push(x, p.cy + p.ry * Math.cos(alpha), p.rz * Math.sin(alpha));
+      positions.push(x, p.cy + (p.ry - inset) * Math.cos(alpha), (p.rz - inset) * Math.sin(alpha));
       uvs.push((x + L2) / PLANE_LENGTH, 1 - (alpha + Math.PI) / (2 * Math.PI));
     }
   }
@@ -904,6 +914,7 @@ function buildInterior(m) {
     geo.setAttribute('position', new THREE.Float32BufferAttribute(pts, 3));
     const ring = new THREE.LineLoop(geo, I.frame);
     ring.renderOrder = 4;
+    ring.userData.structure = true;
     g.add(ring);
   }
   for (let k = 0; k < 12; k++) {
@@ -918,88 +929,45 @@ function buildInterior(m) {
     geo.setAttribute('position', new THREE.Float32BufferAttribute(pts, 3));
     const line = new THREE.Line(geo, I.stringer);
     line.renderOrder = 3;
+    line.userData.structure = true;
     g.add(line);
   }
 
-  // --- Cabin floor --------------------------------------------------------
-  const floorY = 3.86;
-  const floor = makeMesh(new THREE.BoxGeometry(26.6, 0.12, 3.42), I.floor, {
-    cast: false,
-    receive: false,
-  });
-  floor.position.set(-0.35, floorY, 0);
-  g.add(floor);
-  const aisle = makeMesh(new THREE.BoxGeometry(26.4, 0.016, 0.56), I.aisle, {
-    cast: false,
-    receive: false,
-  });
-  aisle.position.set(-0.35, floorY + 0.07, 0);
-  g.add(aisle);
-  // cross beams under the floor
-  for (let x = -12.6; x <= 12.2; x += 1.6) {
-    const beam = makeMesh(new THREE.BoxGeometry(0.075, 0.12, 3.38), I.trim, {
+  // --- Cabin floor structure (beams under the carpet) ----------------------
+  const floorY = CABIN_FLOOR_Y;
+  for (let x = -12.6; x <= 14.2; x += 1.6) {
+    const hw = fuselageSideZAt(x, floorY - 0.1) - 0.06;
+    const beam = makeMesh(new THREE.BoxGeometry(0.075, 0.12, hw * 2), I.trim, {
       cast: false,
       receive: false,
     });
-    beam.position.set(x, floorY - 0.105, 0);
+    beam.position.set(x, floorY - 0.08, 0);
     g.add(beam);
   }
 
-  // --- Six-abreast cabin seats (instanced) --------------------------------
-  const rows = 26;
-  const zSeats = [-1.34, -0.91, -0.48, 0.48, 0.91, 1.34];
-  const count = rows * zSeats.length;
-  const cushionGeo = new THREE.BoxGeometry(0.46, 0.105, 0.38);
-  const backGeo = new THREE.BoxGeometry(0.105, 0.56, 0.38);
-  const headGeo = new THREE.BoxGeometry(0.11, 0.2, 0.32);
-  const cushion = new THREE.InstancedMesh(cushionGeo, I.seat, count);
-  const back = new THREE.InstancedMesh(backGeo, I.seat, count);
-  const head = new THREE.InstancedMesh(headGeo, I.head, count);
-  cushion.castShadow = false;
-  back.castShadow = false;
-  head.castShadow = false;
-  const dummy = new THREE.Object3D();
-  let idx = 0;
-  for (let r = 0; r < rows; r++) {
-    const rx = 9.9 - r * 0.83;
-    for (let s = 0; s < zSeats.length; s++) {
-      const z = zSeats[s];
-      dummy.rotation.set(0, 0, 0);
-      dummy.position.set(rx, 4.24, z);
-      dummy.scale.set(1, 1, 1);
-      dummy.updateMatrix();
-      cushion.setMatrixAt(idx, dummy.matrix);
-      dummy.rotation.z = 0.13;
-      dummy.position.set(rx - 0.205, 4.53, z);
-      dummy.updateMatrix();
-      back.setMatrixAt(idx, dummy.matrix);
-      dummy.position.set(rx - 0.275, 4.89, z);
-      dummy.updateMatrix();
-      head.setMatrixAt(idx, dummy.matrix);
-      idx += 1;
-    }
-  }
-  for (const inst of [cushion, back, head]) {
-    inst.instanceMatrix.needsUpdate = true;
-    inst.computeBoundingSphere();
-    g.add(inst);
-  }
-  // aisle-side armrests
-  const armGeo = new THREE.BoxGeometry(0.38, 0.045, 0.055);
-  const arms = new THREE.InstancedMesh(armGeo, I.trim, rows * 2);
-  idx = 0;
-  for (let r = 0; r < rows; r++) {
-    const rx = 9.9 - r * 0.83;
-    for (const z of [-0.66, 0.66]) {
-      dummy.rotation.set(0, 0, 0);
-      dummy.position.set(rx - 0.02, 4.31, z);
-      dummy.updateMatrix();
-      arms.setMatrixAt(idx++, dummy.matrix);
-    }
-  }
-  arms.instanceMatrix.needsUpdate = true;
-  arms.computeBoundingSphere();
-  g.add(arms);
+  // --- Passenger cabin (rebuilt per layout) and flight deck ---------------
+  const IM = createInteriorMaterials();
+  Object.assign(I, { cabin: IM });
+  const cabinSlot = new THREE.Group();
+  cabinSlot.name = 'cabin-slot';
+  g.add(cabinSlot);
+  const deck = buildFlightDeck(IM, fuselageSideZAt);
+  g.add(deck);
+  const deckBulkhead = buildBulkhead(IM.partition, DECK_BULKHEAD_X - 0.03, fuselageSideZAt, 0, 0, 0, {
+    floor: floorY,
+    top: 5.62,
+    door: { w: 0.82, h: 2.02 },
+  });
+  deckBulkhead.name = 'flight-deck-bulkhead';
+  g.add(deckBulkhead);
+  const aftBulkhead = buildBulkhead(IM.partition, CABIN_AFT_X - 0.04, fuselageSideZAt, 0, 0, 0, {
+    floor: floorY,
+    top: 5.5,
+  });
+  aftBulkhead.name = 'aft-pressure-bulkhead';
+  g.add(aftBulkhead);
+  g.userData.cabinSlot = cabinSlot;
+  g.userData.deck = deck;
 
   // --- Overhead bins and cabin lighting ----------------------------------
   for (const side of [-1, 1]) {
@@ -1009,6 +977,7 @@ function buildInterior(m) {
         receive: false,
       });
       bin.position.set(-9.8 + k * 3.3, 5.2, side * 1.24);
+      bin.userData.ceiling = true;
       g.add(bin);
     }
     const strip = makeMesh(new THREE.BoxGeometry(18.6, 0.022, 0.07), I.light, {
@@ -1016,6 +985,7 @@ function buildInterior(m) {
       receive: false,
     });
     strip.position.set(-1.6, 5.045, side * 1.24);
+    strip.userData.ceiling = true;
     g.add(strip);
   }
   for (let k = 0; k < 8; k++) {
@@ -1023,7 +993,8 @@ function buildInterior(m) {
       cast: false,
       receive: false,
     });
-    ceilingLight.position.set(8.2 - k * 2.65, 5.93, 0);
+    ceilingLight.position.set(8.2 - k * 2.65, 5.56, 0);
+    ceilingLight.userData.ceiling = true;
     g.add(ceilingLight);
   }
   // central ceiling spine
@@ -1031,31 +1002,34 @@ function buildInterior(m) {
     cast: false,
     receive: false,
   });
-  spine.position.set(-0.6, 5.72, 0);
+  spine.position.set(-0.6, 5.6, 0);
+  spine.userData.ceiling = true;
   g.add(spine);
 
   // --- Cargo holds under the cabin floor ----------------------------------
-  const cargoX = [10.55, 8.72, 6.89, -7.7, -9.5, -11.3];
+  // LD3-45-size containers: three ahead of the wing box, four behind the
+  // main-gear bay, under the cabin floor
+  const cargoX = [11.55, 9.9, 8.25, -2.7, -4.35, -6.0, -7.65];
   for (const x of cargoX) {
-    const uld = makeMesh(new THREE.BoxGeometry(1.42, 0.76, 1.08), I.cargo, {
+    const uld = makeMesh(new THREE.BoxGeometry(1.42, 1.04, 1.08), I.cargo, {
       cast: false,
       receive: false,
     });
-    uld.position.set(x, 3.28, 0);
+    uld.position.set(x, 2.62, 0);
     g.add(uld);
     const door = makeMesh(new THREE.BoxGeometry(0.025, 0.52, 0.72), I.cargoTrim, {
       cast: false,
       receive: false,
     });
-    door.position.set(x + 0.725, 3.28, 0);
+    door.position.set(x + 0.725, 2.62, 0);
     g.add(door);
   }
-  for (const x of [8.72, -9.5]) {
+  for (const x of [9.9, -5.2]) {
     const holdFloor = makeMesh(new THREE.BoxGeometry(5.8, 0.06, 1.35), I.trim, {
       cast: false,
       receive: false,
     });
-    holdFloor.position.set(x, 2.93, 0);
+    holdFloor.position.set(x, 2.06, 0);
     g.add(holdFloor);
   }
   // landing-gear bay recesses
@@ -1070,92 +1044,6 @@ function buildInterior(m) {
     bay.position.set(x, y, 0);
     g.add(bay);
   }
-
-  // --- Flight deck --------------------------------------------------------
-  const deck = makeMesh(new THREE.BoxGeometry(2.25, 0.12, 1.55), I.floor, {
-    cast: false,
-    receive: false,
-  });
-  deck.position.set(15.0, 4.0, 0);
-  g.add(deck);
-  for (const z of [-0.48, 0.48]) {
-    const seatPan = makeMesh(new THREE.BoxGeometry(0.56, 0.12, 0.46), I.seat, {
-      cast: false,
-      receive: false,
-    });
-    seatPan.position.set(15.05, 4.39, z);
-    g.add(seatPan);
-    const seatBack = makeMesh(new THREE.BoxGeometry(0.16, 0.82, 0.46), I.dark, {
-      cast: false,
-      receive: false,
-    });
-    seatBack.position.set(14.8, 4.82, z);
-    seatBack.rotation.z = 0.15;
-    g.add(seatBack);
-    const seatHead = makeMesh(new THREE.BoxGeometry(0.16, 0.22, 0.34), I.head, {
-      cast: false,
-      receive: false,
-    });
-    seatHead.position.set(14.72, 5.27, z);
-    seatHead.rotation.z = 0.15;
-    g.add(seatHead);
-    const arm = makeMesh(new THREE.BoxGeometry(0.44, 0.065, 0.06), I.trim, {
-      cast: false,
-      receive: false,
-    });
-    arm.position.set(15.02, 4.62, z + Math.sign(z) * 0.26);
-    g.add(arm);
-    const stick = makeMesh(new THREE.CylinderGeometry(0.027, 0.032, 0.34, 10), I.metal, {
-      cast: false,
-      receive: false,
-    });
-    stick.position.set(15.58, 4.5, z * 0.9);
-    stick.rotation.z = -0.18;
-    g.add(stick);
-  }
-  const panel = makeMesh(new THREE.BoxGeometry(0.14, 0.6, 1.4), I.dark, {
-    cast: false,
-    receive: false,
-  });
-  panel.position.set(16.44, 4.76, 0);
-  panel.rotation.z = -0.12;
-  g.add(panel);
-  const displayColors = [I.screen, I.screen, I.screenWarm, I.screen, I.screen];
-  for (let i = 0; i < 5; i++) {
-    const screen = makeMesh(new THREE.BoxGeometry(0.025, 0.25, 0.22), displayColors[i], {
-      cast: false,
-      receive: false,
-    });
-    screen.position.set(16.355, 4.8, -0.48 + i * 0.24);
-    screen.rotation.z = -0.12;
-    g.add(screen);
-  }
-  const glareshield = makeMesh(new THREE.BoxGeometry(0.42, 0.075, 1.36), I.dark, {
-    cast: false,
-    receive: false,
-  });
-  glareshield.position.set(16.3, 5.08, 0);
-  glareshield.rotation.z = 0.08;
-  g.add(glareshield);
-  const pedestal = makeMesh(new THREE.BoxGeometry(0.52, 0.24, 0.28), I.dark, {
-    cast: false,
-    receive: false,
-  });
-  pedestal.position.set(15.8, 4.38, 0);
-  g.add(pedestal);
-  const pedestalScreen = makeMesh(new THREE.BoxGeometry(0.18, 0.02, 0.2), I.screen, {
-    cast: false,
-    receive: false,
-  });
-  pedestalScreen.position.set(15.76, 4.51, 0);
-  pedestalScreen.rotation.z = 0.22;
-  g.add(pedestalScreen);
-  const overhead = makeMesh(new THREE.BoxGeometry(0.6, 0.06, 0.56), I.trim, {
-    cast: false,
-    receive: false,
-  });
-  overhead.position.set(15.25, 5.45, 0);
-  g.add(overhead);
 
   g.traverse((o) => {
     if (o.isMesh || o.isInstancedMesh) {
@@ -2298,6 +2186,50 @@ export function createAircraft({ anisotropy = 8 } = {}) {
   const interior = buildInterior(m);
   interior.visible = false;
   root.add(interior);
+  const cabinSlot = interior.userData.cabinSlot;
+  const IM = interior.userData.materials.cabin;
+  let cabinInfo = { id: null, seatCount: 0, rows: [] };
+  function setCabinConfig(id) {
+    const cfg = CABIN_CONFIGS.find((c) => c.id === id);
+    if (!cfg) return cabinInfo;
+    for (const child of [...cabinSlot.children]) {
+      cabinSlot.remove(child);
+      child.traverse((o) => {
+        if (o.geometry) o.geometry.dispose();
+      });
+    }
+    const layout = buildCabinLayout(IM, cfg, fuselageSideZAt);
+    cabinSlot.add(layout);
+    cabinInfo = { id: cfg.id, seatCount: layout.userData.seatCount, rows: layout.userData.rows };
+    return cabinInfo;
+  }
+  setCabinConfig(DEFAULT_CABIN_CONFIG);
+
+  // Inner lining for the interior view: shares the fuselage UVs, with the
+  // cabin windows drawn in and the cockpit panes cut out.
+  const linerMat = new THREE.MeshStandardMaterial({
+    map: createInteriorLinerTexture(anisotropy),
+    alphaTest: 0.5,
+    side: THREE.BackSide,
+    roughness: 0.86,
+    metalness: 0.02,
+  });
+  const LINER_FWD_X = 18.55;
+  const liner = makeMesh(buildFuselageGeometry(CABIN_AFT_X - 0.05, LINER_FWD_X, 140, 0.075), linerMat, {
+    cast: false,
+    receive: false,
+  });
+  liner.name = 'interior-liner';
+  {
+    const p = fuselageAt(LINER_FWD_X);
+    const cap = makeMesh(new THREE.CircleGeometry(1, 40), linerMat, { cast: false, receive: false });
+    cap.scale.set(p.rz - 0.075, p.ry - 0.075, 1);
+    cap.rotation.y = Math.PI / 2;
+    cap.position.set(LINER_FWD_X, p.cy, 0);
+    liner.add(cap);
+  }
+  liner.visible = false;
+  root.add(liner);
 
   // propulsion
   const engines = buildEngines(m);
@@ -2317,6 +2249,26 @@ export function createAircraft({ anisotropy = 8 } = {}) {
   // Clipping plane for the cabin cutaway: removes the near-port shell so the
   // six-abreast cabin and flight deck can be seen from the hero camera.
   const cutPlane = new THREE.Plane(new THREE.Vector3(0, 0, -1), 0.9);
+  // Interior view: the crown is lifted off above the window belt, either over
+  // the cabin only (flight deck stays closed for the pilot's-eye views) or
+  // over the whole fuselage for the plan view.
+  const CROWN_CUT_Y = 5.12;
+  const crownPlane = new THREE.Plane(new THREE.Vector3(0, -1, 0), CROWN_CUT_Y);
+  const crownLimit = new THREE.Plane(new THREE.Vector3(1, 0, 0), -(DECK_BULKHEAD_X - 0.06));
+  const interiorClipMats = [m.body, m.bodyNose, m.bodyTail, linerMat, IM.partition];
+  // the centre wing box and the top of the belly fairing sit just under the
+  // cabin floor; trim anything that would show through it
+  const underFloorPlanes = [
+    new THREE.Plane(new THREE.Vector3(0, -1, 0), CABIN_FLOOR_Y - 0.03),
+    new THREE.Plane(new THREE.Vector3(0, 0, 1), -2.05),
+    new THREE.Plane(new THREE.Vector3(0, 0, -1), -2.05),
+  ];
+  const underFloorMats = [m.wing, m.fairing];
+  let interiorDeckOpen = false;
+  function setInteriorDeckOpen(open) {
+    interiorDeckOpen = Boolean(open);
+    crownLimit.constant = interiorDeckOpen ? -40 : -(DECK_BULKHEAD_X - 0.06);
+  }
   const bodyMats = [m.body, m.bodyNose, m.bodyTail];
   const clipMats = [...bodyMats, m.fairing];
   const clipSides = new Map(clipMats.map((mat) => [mat, mat.side]));
@@ -2416,6 +2368,15 @@ export function createAircraft({ anisotropy = 8 } = {}) {
   }
 
   function restoreInspectVisuals() {
+    liner.visible = false;
+    for (const mat of [...interiorClipMats, ...underFloorMats]) {
+      mat.clippingPlanes = [];
+      mat.clipIntersection = false;
+      mat.needsUpdate = true;
+    }
+    interior.traverse((o) => {
+      if (o.userData.ceiling || o.userData.structure) o.visible = true;
+    });
     for (const entry of ghosted) entry.mesh.material = entry.mat;
     ghosted.length = 0;
     for (const obj of hiddenByXray) obj.visible = true;
@@ -2451,8 +2412,27 @@ export function createAircraft({ anisotropy = 8 } = {}) {
     }
     root.visible = true;
     state.inspect = mode;
-    const wantsInterior = mode === 'xray' || mode === 'cutaway' || mode === 'exploded';
+    const wantsInterior = mode === 'xray' || mode === 'cutaway' || mode === 'exploded' || mode === 'interior';
     interior.visible = wantsInterior;
+
+    if (mode === 'interior') {
+      liner.visible = true;
+      interior.traverse((o) => {
+        if (o.userData.ceiling || o.userData.structure) o.visible = false;
+      });
+      setInteriorDeckOpen(interiorDeckOpen);
+      for (const mat of interiorClipMats) {
+        mat.clippingPlanes = [crownPlane, crownLimit];
+        mat.clipIntersection = true;
+        mat.needsUpdate = true;
+      }
+      for (const mat of underFloorMats) {
+        mat.clippingPlanes = underFloorPlanes;
+        mat.clipIntersection = true;
+        mat.needsUpdate = true;
+      }
+      return;
+    }
 
     if (mode === 'xray') {
       root.traverse((obj) => {
@@ -2548,7 +2528,12 @@ export function createAircraft({ anisotropy = 8 } = {}) {
     setInspectMode,
     setExplode,
     update,
-    parts: { nosePart, tailPart, empennage, fairing, wings, engines, mainBody, interior },
+    setCabinConfig,
+    getCabinInfo: () => cabinInfo,
+    setInteriorDeckOpen,
+    getInteriorDeckOpen: () => interiorDeckOpen,
+    deckAnchors: interior.userData.deck.userData.anchors,
+    parts: { nosePart, tailPart, empennage, fairing, wings, engines, mainBody, interior, liner },
     setGearTarget(v) {
       state.gearTarget = clamp(v);
     },

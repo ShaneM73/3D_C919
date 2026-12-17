@@ -8,6 +8,9 @@ import {
   HOTSPOTS,
   ABOUT_SOURCES,
   ENGINE_MODULES,
+  CABIN_CONFIGS,
+  DEFAULT_CABIN_CONFIG,
+  INTERIOR_ZONES,
 } from './data.js';
 import { createAircraft } from './aircraft.js';
 import { createEngineLab } from './engine-lab.js';
@@ -36,6 +39,8 @@ const HOTSPOT_BY_ID = Object.fromEntries(HOTSPOTS.map((h) => [h.id, h]));
 const LIVERY_BY_ID = Object.fromEntries(LIVERIES.map((l) => [l.id, l]));
 const PRESET_BY_ID = Object.fromEntries(CAMERA_PRESETS.map((p) => [p.id, p]));
 const ENGINE_BY_ID = Object.fromEntries(ENGINE_MODULES.map((m) => [m.id, m]));
+const ZONE_BY_ID = Object.fromEntries(INTERIOR_ZONES.map((z) => [z.id, z]));
+const CONFIG_BY_ID = Object.fromEntries(CABIN_CONFIGS.map((c) => [c.id, c]));
 
 const VIEW_ICONS = {
   overview:
@@ -97,6 +102,8 @@ const state = {
   preLabFeature: 'leap',
   preLabPreset: 'overview',
   preLabInspect: 'exterior',
+  interiorZone: 'layout',
+  cabinConfig: DEFAULT_CABIN_CONFIG,
 };
 
 let renderer = null;
@@ -123,6 +130,7 @@ let engineAnchorObjects = {};
 let explodeLabelEls = [];
 let explodeAnchors = [];
 let lastExplodedLabelUpdate = 0;
+let interiorHotspotEls = {};
 
 const STUDIO_FOG = new THREE.Color(0x091a24);
 const SKY_FOG = new THREE.Color(0xd1eaf8);
@@ -185,6 +193,10 @@ function getViewScale() {
 
 function getViewFov() {
   const aspect = window.innerWidth / Math.max(window.innerHeight, 1);
+  // sitting in the flight deck needs a natural, wide human field of view
+  if (state.inspect === 'interior' && !state.engineLabOpen && ZONE_BY_ID[state.interiorZone]?.group === 'deck') {
+    return aspect < 0.86 ? 78 : 62;
+  }
   return aspect < 0.86 ? 40 : 32;
 }
 
@@ -321,6 +333,49 @@ function populateUI() {
   ).join('');
   $$('.engine-hotspot').forEach((el) => {
     engineHotspotEls[el.dataset.engineModule] = el;
+  });
+
+  // ---- Interior dock + zone tags -------------------------------------------
+  const zoneBtn = (z) => `
+          <button class="engine-module interior-zone${z.id === 'layout' ? ' is-active' : ''}" type="button" data-interior-zone="${z.id}"
+            aria-label="${z.title} · ${z.zh}" aria-pressed="${z.id === 'layout'}" title="${z.title} · ${z.zh}">
+            <span class="engine-module-num">${z.num}</span>
+            <span class="engine-module-name">${z.short}</span>
+          </button>`;
+  byId('interiorDock').innerHTML = `
+    <button class="engine-exit" id="interiorExitBtn" type="button" aria-label="Leave the interior view">
+      <svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="m14.5 6.5-5.5 5.5 5.5 5.5" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg>
+      <span>Exterior</span>
+    </button>
+    <div class="engine-modules interior-group" role="group" aria-label="Cabin zones">
+      <span class="interior-group-label">CABIN<br>客舱</span>
+      ${INTERIOR_ZONES.filter((z) => z.group === 'cabin').map(zoneBtn).join('')}
+    </div>
+    <div class="engine-modules interior-group" role="group" aria-label="Flight deck zones">
+      <span class="interior-group-label">DECK<br>驾驶舱</span>
+      ${INTERIOR_ZONES.filter((z) => z.group === 'deck').map(zoneBtn).join('')}
+    </div>
+    <div class="engine-tools interior-configs" role="radiogroup" aria-label="Cabin layout (seats)">
+      <span class="interior-group-label">SEATS<br>座位</span>
+      ${CABIN_CONFIGS.map(
+        (c) => `
+        <button class="engine-tool cabin-config${c.id === DEFAULT_CABIN_CONFIG ? ' is-on' : ''}" type="button" role="radio"
+          aria-checked="${c.id === DEFAULT_CABIN_CONFIG}" data-cabin-config="${c.id}" title="${c.name}">
+          <b>${c.label}</b><span>${c.business ? '2-class' : '1-class'}</span>
+        </button>`
+      ).join('')}
+    </div>`;
+
+  byId('interiorHotspots').innerHTML = INTERIOR_ZONES.map(
+    (z) => `
+      <button class="engine-hotspot interior-hotspot${z.id === 'layout' ? ' is-active' : ''}" type="button" data-interior-zone="${z.id}"
+        aria-label="${z.title}" aria-pressed="${z.id === 'layout'}">
+        <span class="engine-hotspot-num">${z.num}</span>
+        <span class="engine-hotspot-tag">${z.short}</span>
+      </button>`
+  ).join('');
+  $$('.interior-hotspot').forEach((el) => {
+    interiorHotspotEls[el.dataset.interiorZone] = el;
   });
 
   byId('explodedLabels').innerHTML = EXPLODE_LABELS.map(
@@ -828,6 +883,7 @@ function syncInspectionUI() {
   if (!byId('inspectGrid')) return;
   const lab = state.engineLabOpen;
   const ins = state.inspect;
+  const inside = !lab && ins === 'interior';
   $$('.inspect-btn').forEach((btn) => {
     const id = btn.dataset.inspect;
     const active = lab ? id === 'engine' : id === ins;
@@ -839,8 +895,20 @@ function syncInspectionUI() {
   document.body.classList.toggle('inspect-xray', !lab && ins === 'xray');
   document.body.classList.toggle('inspect-exploded', !lab && ins === 'exploded');
   document.body.classList.toggle('inspect-cutaway', !lab && ins === 'cutaway');
-  byId('viewDock').hidden = lab;
+  document.body.classList.toggle('is-interior', inside);
+  byId('viewDock').hidden = lab || inside;
   byId('engineDock').hidden = !lab;
+  byId('interiorDock').hidden = !inside;
+  $$('[data-interior-zone]').forEach((btn) => {
+    const active = btn.dataset.interiorZone === state.interiorZone;
+    btn.classList.toggle('is-active', active);
+    btn.setAttribute('aria-pressed', String(active));
+  });
+  $$('.cabin-config').forEach((btn) => {
+    const active = btn.dataset.cabinConfig === state.cabinConfig;
+    btn.classList.toggle('is-on', active);
+    btn.setAttribute('aria-checked', String(active));
+  });
 
   $$('.engine-module').forEach((btn) => {
     const active = btn.dataset.engineModule === state.engineModule;
@@ -876,6 +944,11 @@ function syncInspectionUI() {
   else if (ins === 'xray') badgeText = 'X-RAY · SEE THROUGH THE AIRFRAME';
   else if (ins === 'exploded') badgeText = 'EXPLODED VIEW · SEPARABLE COMPONENTS';
   else if (ins === 'cutaway') badgeText = 'CUTAWAY · CABIN, FLIGHT DECK & STRUCTURE';
+  else if (ins === 'interior')
+    badgeText =
+      ZONE_BY_ID[state.interiorZone]?.group === 'deck'
+        ? 'INTERIOR · FLIGHT DECK · 驾驶舱'
+        : `INTERIOR · CABIN · ${aircraft?.getCabinInfo().seatCount ?? ''} SEATS`;
   const badge = byId('inspectBadge');
   if (badge) {
     badge.hidden = !badgeText;
@@ -889,7 +962,8 @@ function setInspectMode(mode) {
     openEngineLab();
     return;
   }
-  if (!['exterior', 'xray', 'exploded', 'cutaway'].includes(mode)) return;
+  if (!['exterior', 'xray', 'exploded', 'cutaway', 'interior'].includes(mode)) return;
+  const wasInterior = state.inspect === 'interior' && !state.engineLabOpen;
   const wasLab = state.engineLabOpen;
   const cameFromExploded = state.inspect === 'exploded' && !wasLab;
   if (wasLab) closeEngineLab({ restoreCamera: false });
@@ -912,6 +986,18 @@ function setInspectMode(mode) {
     setActivePreset('overview');
     flyCamera(PRESET_BY_ID.overview.pos, PRESET_BY_ID.overview.target, 1.25, 1);
   }
+  if (mode === 'interior') {
+    setInteriorControls(true);
+    setActivePreset(null);
+    setInteriorZone(wasInterior ? state.interiorZone : 'layout', { focus: true });
+  } else if (wasInterior) {
+    setInteriorControls(false);
+    renderFeature(state.featureId || 'leap');
+    if (mode !== 'exploded') {
+      setActivePreset('overview');
+      flyCamera(PRESET_BY_ID.overview.pos, PRESET_BY_ID.overview.target, 1.25, 1);
+    }
+  }
   setStudioOpen(window.innerWidth <= 1120 ? false : state.studioOpen);
   syncInspectionUI();
   syncControlsUI();
@@ -922,7 +1008,12 @@ function openEngineLab() {
   if (!engineLab || state.engineLabOpen) return;
   state.preLabFeature = state.featureId || 'leap';
   state.preLabPreset = state.preset;
-  state.preLabInspect = state.inspect === 'engine' ? 'exterior' : state.inspect;
+  state.preLabInspect = state.inspect === 'engine' || state.inspect === 'interior' ? 'exterior' : state.inspect;
+  if (state.inspect === 'interior') {
+    setInteriorControls(false);
+    renderFeature(state.featureId || 'leap');
+    state.preLabFeature = state.featureId || 'leap';
+  }
   if (state.mode === 'flight') setMode('hangar');
   state.engineLabOpen = true;
   state.inspect = 'engine';
@@ -1038,6 +1129,146 @@ function toggleEngineAirflow(value = !state.engineLabAirflow) {
   state.engineLabAirflow = Boolean(value);
   engineLab.setAirflow(state.engineLabAirflow);
   syncInspectionUI();
+}
+
+// ---------------------------------------------------------------------------
+// Interior: cabin layouts and flight deck
+// ---------------------------------------------------------------------------
+
+function setInteriorControls(on) {
+  if (!controls) return;
+  if (on) {
+    controls.minDistance = 0.15;
+    controls.maxPolarAngle = Math.PI * 0.98;
+  } else {
+    controls.minDistance = 8.5;
+    controls.maxPolarAngle = Math.PI * 0.492;
+  }
+}
+
+function layoutCopy() {
+  const cfg = CONFIG_BY_ID[state.cabinConfig];
+  const info = aircraft ? aircraft.getCabinInfo() : { seatCount: 0 };
+  const j = cfg.business;
+  const y = cfg.economy;
+  const jSeats = j ? j.rows * 4 : 0;
+  const ySeats = y.rows * 6;
+  const body =
+    `COMAC offers the C919 with 158 to 192 seats in one single aisle. Shown: ${cfg.name} — ` +
+    (j
+      ? `${jSeats} business seats 2-2 at ${j.pitch} in pitch and ${ySeats} economy seats 3-3 at ${y.pitch} in. `
+      : `${ySeats} economy seats 3-3 at ${y.pitch} in pitch. `) +
+    'Forward and aft galleys, three lavatories, four doors and four overwing exits complete the cabin. Switch layouts with the seat buttons below.';
+  const facts = [`${info.seatCount} seats`];
+  if (j) facts.push(`${jSeats} J @ ${j.pitch} in`);
+  facts.push(`${ySeats} Y @ ${y.pitch} in`);
+  return { body, facts };
+}
+
+function renderInteriorZone(id) {
+  const z = ZONE_BY_ID[id];
+  if (!z) return;
+  const idx = INTERIOR_ZONES.findIndex((q) => q.id === id) + 1;
+  const copy = id === 'layout' ? layoutCopy() : { body: z.body, facts: z.facts };
+  byId('featureKicker').textContent = `INTERIOR · ${z.kicker}`;
+  byId('featureNum').textContent = String(idx).padStart(2, '0');
+  byId('featureTotal').textContent = String(INTERIOR_ZONES.length).padStart(2, '0');
+  byId('featureTitle').textContent = z.title;
+  byId('featureZh').textContent = z.zh;
+  byId('featureBody').textContent = copy.body;
+  byId('featureFacts').innerHTML = copy.facts.map((f) => `<li>${f}</li>`).join('');
+  pulseFeatureCard();
+}
+
+function setInteriorZone(id, { focus = true } = {}) {
+  const z = ZONE_BY_ID[id];
+  if (!z || !aircraft) return;
+  if (state.inspect !== 'interior') {
+    state.interiorZone = id;
+    setInspectMode('interior');
+    return;
+  }
+  state.interiorZone = id;
+  aircraft.setInteriorDeckOpen(id === 'layout');
+  renderInteriorZone(id);
+  if (focus) {
+    setActivePreset(null);
+    // flight-deck poses are absolute (inside the cockpit), so cancel the
+    // portrait-screen pull-back that the exterior views use
+    const extra = z.group === 'deck' ? 1 / getViewScale() : 1;
+    flyCamera(z.view.pos, z.view.target, z.group === 'deck' ? 1.05 : 1.25, extra);
+  }
+  syncInspectionUI();
+}
+
+function nextInteriorZone(direction) {
+  const idx = INTERIOR_ZONES.findIndex((z) => z.id === state.interiorZone);
+  const next = INTERIOR_ZONES[(idx + direction + INTERIOR_ZONES.length) % INTERIOR_ZONES.length];
+  setInteriorZone(next.id, { focus: true });
+}
+
+function setCabinConfig(id) {
+  if (!aircraft || !CONFIG_BY_ID[id]) return;
+  state.cabinConfig = id;
+  aircraft.setCabinConfig(id);
+  if (state.inspect === 'interior' && state.interiorZone === 'layout') renderInteriorZone('layout');
+  syncInspectionUI();
+}
+
+function interiorAnchor(z) {
+  const deck = aircraft?.deckAnchors || {};
+  if (deck[z.id]) return deck[z.id];
+  return tmpAnchor.fromArray(z.anchor);
+}
+
+function updateInteriorHotspots() {
+  const show = state.inspect === 'interior' && !state.engineLabOpen && aircraft && camera;
+  if (!show) {
+    Object.values(interiorHotspotEls).forEach((el) => {
+      el.classList.remove('is-visible');
+      el.tabIndex = -1;
+    });
+    return;
+  }
+  const group = ZONE_BY_ID[state.interiorZone]?.group || 'cabin';
+  camera.updateMatrixWorld();
+  aircraft.root.updateMatrixWorld(true);
+  const w = window.innerWidth;
+  const h = window.innerHeight;
+  const cardRect = byId('featureCard')?.getBoundingClientRect();
+  const studioRect = byId('studioPanel')?.getBoundingClientRect();
+  const dockRect = byId('interiorDock')?.getBoundingClientRect();
+  const topbarRect = $('.topbar')?.getBoundingClientRect();
+  const studioVisible = w > 1120 && studioRect;
+  const inside = (x, y, r, pad = 6) =>
+    Boolean(r) && x > r.left - pad && x < r.right + pad && y > r.top - pad && y < r.bottom + pad;
+  for (const z of INTERIOR_ZONES) {
+    const el = interiorHotspotEls[z.id];
+    if (!el) continue;
+    let visible = z.group === group;
+    if (visible) {
+      tmpProject.copy(interiorAnchor(z));
+      aircraft.root.localToWorld(tmpProject);
+      tmpProject.project(camera);
+      visible =
+        tmpProject.z > -1 && tmpProject.z < 1 && Math.abs(tmpProject.x) <= 1.02 && Math.abs(tmpProject.y) <= 1.0;
+      if (visible) {
+        const x = (tmpProject.x * 0.5 + 0.5) * w;
+        const y = (-tmpProject.y * 0.5 + 0.5) * h;
+        if (
+          inside(x, y, cardRect, 8) ||
+          inside(x, y, dockRect, 8) ||
+          inside(x, y, topbarRect, 4) ||
+          (studioVisible && inside(x, y, studioRect, 8))
+        ) {
+          visible = false;
+        }
+        el.style.transform = `translate3d(${x.toFixed(1)}px, ${y.toFixed(1)}px, 0) translate(-50%, -100%)`;
+      }
+    }
+    el.classList.toggle('is-visible', visible);
+    el.tabIndex = visible ? 0 : -1;
+  }
 }
 
 function updateEngineHotspots() {
@@ -1228,6 +1459,7 @@ function setPreset(id) {
     leaveEngineLab();
     renderFeature(state.preLabFeature || 'leap');
   }
+  if (state.inspect === 'interior') setInspectMode('exterior');
   state.selectedPin = null;
   setActivePreset(id);
   updateHotspotButtons();
@@ -1239,6 +1471,7 @@ function selectHotspot(id, { focus = true } = {}) {
   const h = HOTSPOT_BY_ID[id];
   if (!h) return;
   if (state.engineLabOpen) leaveEngineLab();
+  if (state.inspect === 'interior') setInspectMode('exterior');
   if (id === 'gear' && state.mode === 'flight') {
     // bring the gear back down so it can be inspected
     state.gearDown = true;
@@ -1275,6 +1508,8 @@ function resetAll() {
   aircraft.setInspectMode('exterior');
   aircraft.setExplode(0);
   setLivery('comac');
+  if (state.cabinConfig !== DEFAULT_CABIN_CONFIG) setCabinConfig(DEFAULT_CABIN_CONFIG);
+  state.interiorZone = 'layout';
   state.gearDown = true;
   state.enginesOn = true;
   state.autoRotate = false;
@@ -1356,6 +1591,23 @@ function wireEvents() {
     else if (e.target.closest('#enginePlayBtn')) toggleEnginePlaying();
     else if (e.target.closest('#engineAirflowBtn')) toggleEngineAirflow();
   });
+  byId('interiorDock').addEventListener('click', (e) => {
+    const zoneBtn = e.target.closest('button[data-interior-zone]');
+    if (zoneBtn) {
+      setInteriorZone(zoneBtn.dataset.interiorZone, { focus: true });
+      return;
+    }
+    const cfgBtn = e.target.closest('button[data-cabin-config]');
+    if (cfgBtn) {
+      setCabinConfig(cfgBtn.dataset.cabinConfig);
+      return;
+    }
+    if (e.target.closest('#interiorExitBtn')) setInspectMode('exterior');
+  });
+  byId('interiorHotspots').addEventListener('click', (e) => {
+    const btn = e.target.closest('button[data-interior-zone]');
+    if (btn) setInteriorZone(btn.dataset.interiorZone, { focus: true });
+  });
   byId('engineHotspots').addEventListener('click', (e) => {
     const btn = e.target.closest('button[data-engine-module]');
     if (btn) setEngineModule(btn.dataset.engineModule, { focus: true });
@@ -1372,10 +1624,12 @@ function wireEvents() {
   });
   byId('featurePrev').addEventListener('click', () => {
     if (state.engineLabOpen) nextEngineModule(-1);
+    else if (state.inspect === 'interior') nextInteriorZone(-1);
     else nextFeature(-1);
   });
   byId('featureNext').addEventListener('click', () => {
     if (state.engineLabOpen) nextEngineModule(1);
+    else if (state.inspect === 'interior') nextInteriorZone(1);
     else nextFeature(1);
   });
 
@@ -1429,6 +1683,10 @@ function wireEvents() {
       closeEngineLab();
       return;
     }
+    if (k === 'escape' && state.inspect === 'interior' && !state.studioOpen) {
+      setInspectMode('exterior');
+      return;
+    }
     if (k === ' ') {
       if (state.engineLabOpen && tag !== 'BUTTON' && tag !== 'A') {
         e.preventDefault();
@@ -1450,6 +1708,8 @@ function wireEvents() {
       setInspectMode(state.inspect === 'exploded' ? 'exterior' : 'exploded');
     } else if (k === 'c') {
       setInspectMode(state.inspect === 'cutaway' ? 'exterior' : 'cutaway');
+    } else if (k === 'i') {
+      setInspectMode(state.inspect === 'interior' ? 'exterior' : 'interior');
     } else if (k === 'l') {
       if (state.engineLabOpen) closeEngineLab();
       else openEngineLab();
@@ -1579,6 +1839,13 @@ function animate(now) {
   }
   controls.update();
 
+  // ease the field of view between the exterior lens and the cockpit lens
+  const fovTarget = getViewFov();
+  if (Math.abs(camera.fov - fovTarget) > 0.05) {
+    camera.fov += (fovTarget - camera.fov) * (1 - Math.exp(-dt * 5));
+    camera.updateProjectionMatrix();
+  }
+
   // flight environment blend
   const targetMix = state.mode === 'flight' ? 1 : 0;
   const rate = 1 - Math.exp(-dt * (state.reducedMotion ? 6.5 : 3.1));
@@ -1645,6 +1912,7 @@ function animate(now) {
   // hotspots (cheap, 20 Hz projected; ray test also throttled indirectly by reusing 48ms cadence)
   updateHotspots(now);
   updateEngineHotspots();
+  updateInteriorHotspots();
   updateExplodedLabels(now);
 
   renderer.render(scene, camera);
@@ -1683,6 +1951,7 @@ async function boot() {
     await nextFrame();
     updateHotspots(performance.now() + 100, true);
     updateEngineHotspots();
+    updateInteriorHotspots();
     updateExplodedLabels(performance.now(), true);
     await setLoader(100, 'CLEARED FOR VIEWING');
     await nextFrame();
@@ -1710,6 +1979,8 @@ window.__C919__ = {
   setInspectMode,
   openEngineLab,
   closeEngineLab,
+  setInteriorZone,
+  setCabinConfig,
   setEngineModule,
   toggleEngineExploded,
   toggleEnginePlaying,
@@ -1734,6 +2005,16 @@ window.__C919__ = {
             playing: engineLab ? engineLab.getPlaying() : false,
             airflow: engineLab ? engineLab.getAirflow() : false,
             selected: engineLab ? engineLab.getSelected() : null,
+          },
+          interior: {
+            zone: state.interiorZone,
+            config: state.cabinConfig,
+            seatCount: aircraft?.getCabinInfo().seatCount ?? 0,
+            deckOpen: aircraft?.getInteriorDeckOpen() ?? false,
+            linerVisible: Boolean(aircraft?.parts.liner.visible),
+            tags: Object.fromEntries(
+              Object.entries(interiorHotspotEls).map(([id, el]) => [id, el.classList.contains('is-visible')])
+            ),
           },
           hotspotVisibility: Object.fromEntries(
             Object.entries(hotspotEls).map(([id, el]) => [id, el.classList.contains('is-visible')])

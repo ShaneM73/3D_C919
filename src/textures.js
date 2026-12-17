@@ -688,7 +688,9 @@ function drawCabinDoors(ctx, id) {
       { x: 2.05, w: 0.52, h: 1.12, kind: 'exit' },
       { x: -0.65, w: 0.52, h: 1.12, kind: 'exit' },
     ]) {
-      const fC = 0.5;
+      // sills line up with the cabin floor inside (doors) and sit ~0.5 m
+      // above it for the Type III overwing exits
+      const fC = d.kind === 'door' ? 0.464 : 0.452;
       const wpx = d.w * PX_PER_M;
       const hpx = d.h * FRAC_PER_M * FRAC_PX;
       const X = CX(d.x);
@@ -870,6 +872,119 @@ function drawSeal(ctx, x, frac, sizeM = 0.68) {
       letterSpacing: 0.04,
     });
   }
+}
+
+export const CABIN_DOORS = [
+  { x: 13.45, w: 0.98, h: 1.94, kind: 'door' },
+  { x: -13.45, w: 0.84, h: 1.96, kind: 'door' },
+  { x: 2.05, w: 0.52, h: 1.12, kind: 'exit' },
+  { x: -0.65, w: 0.52, h: 1.12, kind: 'exit' },
+];
+
+// Inner sidewall lining for the interior views. It shares the fuselage UVs, so
+// windows, doors and the four cockpit panes line up with the livery; the
+// cockpit panes are cut out (alpha) so pilots look straight through them.
+export function createInteriorLinerTexture(anisotropy = 8) {
+  const scale = 0.5;
+  const c = makeCanvas(FUS_W * scale, FUS_H * scale);
+  const ctx = c.getContext('2d');
+  ctx.scale(scale, scale);
+  const deckX = CX(15.05);
+  // cabin sidewall: warm off-white with a darker dado below the windows
+  const g = ctx.createLinearGradient(0, 0, 0, FUS_H);
+  g.addColorStop(0.0, '#d8d6d0');
+  g.addColorStop(0.36, '#ecebe6');
+  g.addColorStop(0.5, '#eeede8');
+  g.addColorStop(0.64, '#ecebe6');
+  g.addColorStop(1.0, '#d8d6d0');
+  ctx.fillStyle = g;
+  ctx.fillRect(0, 0, deckX, FUS_H);
+  for (const s of [-1, 1]) {
+    const y0 = CY(s, 0.53);
+    const y1 = CY(s, 0.62);
+    ctx.fillStyle = '#9aa3a8';
+    ctx.fillRect(0, Math.min(y0, y1), deckX, Math.abs(y1 - y0));
+  }
+  // flight deck: charcoal lining
+  ctx.fillStyle = '#3b444b';
+  ctx.fillRect(deckX, 0, FUS_W - deckX, FUS_H);
+
+  // windows with a pale sky and a moulded reveal
+  const sx = 0.515;
+  const skip = [
+    [12.66, 14.4],
+    [-14.4, -12.66],
+    [1.56, 2.55],
+    [-1.15, -0.16],
+  ];
+  const winW = 0.2 * PX_PER_M;
+  const winH = 0.305 * FRAC_PER_M * FRAC_PX;
+  for (const s of [-1, 1]) {
+    for (let x = 14.08; x > -12.75; x -= sx) {
+      if (skip.some(([a, b]) => x > a && x < b)) continue;
+      const X = CX(x);
+      const Y = CY(s, 0.455);
+      roundRectPath(ctx, X - winW * 0.85, Y - winH * 0.72, winW * 1.7, winH * 1.44, winW * 0.7);
+      ctx.fillStyle = '#c9c7c0';
+      ctx.fill();
+      roundRectPath(ctx, X - winW / 2, Y - winH / 2, winW, winH, winW * 0.45);
+      const sky = ctx.createLinearGradient(0, Y - winH / 2, 0, Y + winH / 2);
+      sky.addColorStop(0, s > 0 ? '#9fd0ee' : '#d9eefa');
+      sky.addColorStop(1, s > 0 ? '#d9eefa' : '#9fd0ee');
+      ctx.fillStyle = sky;
+      ctx.fill();
+    }
+    for (const d of CABIN_DOORS) {
+      const fC = d.kind === 'door' ? 0.464 : 0.452;
+      const wpx = d.w * PX_PER_M;
+      const hpx = d.h * FRAC_PER_M * FRAC_PX;
+      const X = CX(d.x);
+      const Y = CY(s, fC);
+      roundRectPath(ctx, X - wpx / 2, Y - hpx / 2, wpx, hpx, 10);
+      ctx.fillStyle = d.kind === 'door' ? '#d4d9dc' : '#dfe3e2';
+      ctx.fill();
+      ctx.lineWidth = 6;
+      ctx.strokeStyle = d.kind === 'door' ? '#c43b3b' : '#e0a73a';
+      ctx.stroke();
+      const wy = CY(s, fC - (d.kind === 'door' ? 0.48 : 0.2) * FRAC_PER_M);
+      roundRectPath(ctx, X - winW / 2, wy - winH / 2, winW, winH, winW * 0.45);
+      ctx.fillStyle = '#b9def3';
+      ctx.fill();
+    }
+  }
+
+  // cockpit panes are cut clean through
+  ctx.save();
+  ctx.globalCompositeOperation = 'destination-out';
+  const panes = [
+    [
+      [17.63, 0.006],
+      [18.44, 0.004],
+      [18.16, 0.245],
+      [17.4, 0.225],
+    ],
+    [
+      [17.58, 0.24],
+      [17.02, 0.265],
+      [16.12, 0.298],
+      [16.12, 0.402],
+      [16.82, 0.403],
+      [17.58, 0.37],
+    ],
+  ];
+  for (const s of [-1, 1]) {
+    for (const pane of panes) {
+      traceRoundedPoly(ctx, pane.map((p) => sidePx(null, p, s)), 20);
+      ctx.fillStyle = '#000';
+      ctx.fill();
+    }
+  }
+  ctx.restore();
+
+  const tex = canvasTexture(c, { anisotropy, srgb: true });
+  tex.wrapS = THREE.ClampToEdgeWrapping;
+  tex.wrapT = THREE.ClampToEdgeWrapping;
+  return tex;
 }
 
 export function createFuselageTexture(liveryId, anisotropy = 8) {
