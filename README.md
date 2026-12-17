@@ -56,6 +56,10 @@ The modular entry point is [index.html](index.html), which loads `dist/c919.js` 
   in flight the aircraft banks, pitches and yaws in answer.
 - **Watch the landing gear work** — bay doors open, the legs swing on their trunnions with folding braces,
   stroking actuators and scissoring torque links, the wheels stow in the belly and the doors close again.
+- **Fly it** — a flight simulator inside the In flight world: line up on runway 36 of a made-up airfield,
+  take off, follow the tower round a left-hand circuit and land. The tower speaks and is captioned, your
+  readbacks and the co-pilot's call-outs are included, and a coach panel says what to do next and explains
+  every term. Press `U` and the autopilot demonstrates the whole flight.
 - **Seven camera presets** — Overview, Profile, Planform, Flight deck, Empennage, Gear view and a
   Pilot view from the captain's seat.
 - **Technical inspection bay** — five one-click modes in the Studio: **Exterior**, **X-Ray**, **Exploded**,
@@ -95,6 +99,7 @@ The modular entry point is [index.html](index.html), which loads `dist/c919.js` 
 | Rudder | Drag the rudder slider | Hold `,` `.` |
 | Flap lever | Dock buttons 0 · 1 · 2 · 3 · FULL | `[` up · `]` down a detent |
 | Speedbrake / control check | Dock buttons | `B` / `K` |
+| Flight simulator | Studio → Flight simulator | see the simulator section |
 | Hangar / flight | Studio segmented control | `F` |
 | Auto-orbit | Studio switch | `O` |
 | Reset everything | Reset button or brand | `R` |
@@ -220,6 +225,63 @@ The seats are shown slid back on their rails, as they are parked for boarding.
 
 Display contents, switch legends and furniture sizes are representative, not COMAC drawings.
 
+## Flight simulator
+
+![Final approach from the captain's seat: ILS diamonds, PAPI and the runway ahead](docs/screenshots/flight-sim-approach.png)
+
+Studio → **Flight simulator** puts the aircraft on the threshold of runway 36 at Yunjin, a made-up
+airfield with a 3,400 m runway, approach lights, a PAPI, a tower and farmland to the horizon. One exercise
+is built in — a ten-minute circuit:
+
+| Step | The tower says | You fly |
+| --- | --- | --- |
+| Take-off | cleared for take-off, runway heading, climb 3,000 ft | flaps 2, full thrust, rotate at 136 kt, gear up |
+| Climbing turn | turn left heading 270 | 25° of bank, flaps up as speed builds |
+| Downwind | turn left heading 180, speed 210 kt | level at 3,000 ft parallel to the runway |
+| Descend | descend 2,000 ft, speed 180 kt | thrust back, flaps 1 |
+| Base | turn left heading 090 | flaps 2 |
+| Intercept | turn left heading 030, cleared ILS runway 36 | capture the localizer, then the glide slope |
+| Final | cleared to land | gear down, flaps FULL, 138 kt, flare at 30 ft |
+
+| Key | Does |
+| --- | --- |
+| `S` `↓` / `W` `↑` | nose up / nose down |
+| `A` `←` / `D` `→` | bank left / right |
+| `=` / `-` (hold) | more / less thrust |
+| `,` `.` or `Q` `E` | rudder; nose-wheel steering on the ground |
+| `]` / `[` | flaps out / in one step |
+| `G` · `B` · `Space` | landing gear · speedbrakes · wheel brakes (hold) |
+| `V` · `U` | cockpit ↔ outside view · autopilot demo |
+| `T` · `M` | ask the tower to say again · voice on/off |
+| `P` · `Backspace` · `Esc` | pause · restart on the runway · leave |
+
+The dock repeats the essentials for touch screens: a thrust lever, flap, gear, spoiler and brake buttons
+and a stick pad.
+
+**How it flies.** A point-mass flight model integrates lift, drag, thrust and weight at 120 Hz. The
+control law is fly-by-wire in style: the stick commands pitch rate and roll rate, the attitude holds when
+you let go, bank beyond 33° eases back and an angle-of-attack protection lowers the nose before the stall.
+The control surfaces you see are the ones the model reads, so the wing, the tail, the cockpit levers and
+the flight path always agree. On the ground there is rolling friction, braking, nose-wheel steering and
+rotation; landings are judged on sink rate, attitude and where the wheels touch. Flaps change lift, drag
+and stall speed; gear and spoilers add drag; the engines take a couple of seconds to spool.
+
+**Radio and terms.** The tower's phraseology follows standard ICAO radiotelephony in simplified form:
+every instruction is one heading, altitude or speed, each is read back, and the tower repeats itself if it
+is not being followed. Abandon an approach with full thrust and it clears you for another circuit. Voice
+uses the browser's built-in speech synthesis, so it depends on the voices installed on your system;
+captions are always shown. The coach explains QNH, headings, V-speeds, the circuit legs, ILS, PAPI, flare,
+go-around and more, in English with the Chinese term alongside.
+
+![Climbing left turn after take-off](docs/screenshots/flight-sim-takeoff.png)
+
+The aircraft numbers are plausible for a C919-sized twin (66 t, 129 m², 2 × 137.9 kN; VR 136 kt, approach
+138 kt) but are not COMAC performance data, and the airfield, tower and flight numbers on the radio are
+fictional. It is a learning toy, not a training device.
+
+`pnpm check:flight` flies the whole exercise in Node with the autopilot as test pilot and checks lift-off
+speed, circuit order, level-off, touchdown point and sink rate, plus three bad arrivals.
+
 ## Flight controls and landing gear
 
 ![Flaps FULL, speedbrakes out and full right stick](docs/screenshots/flight-controls.png)
@@ -320,6 +382,10 @@ src/
   fuselage.js              fuselage loft shared by geometry and artwork
   control-surfaces.js      slab lofter and hinge helpers for flaps, slats, spoilers, ailerons, tail
   landing-gear.js          legs, linkages, actuators, bay doors and the retraction sequence
+  flight-model.js          simulator physics, control law, read-outs and autopilot (no rendering)
+  atc.js                   tower script, call-outs, glossary and debrief for the simulator exercise
+  sim-world.js             simulator sky, ground, runway, lights, PAPI, tower and clouds
+  sim.js                   simulator controller: HUD, radio captions and voice, keys, cameras
   engine-lab.js            standalone LEAP-1C Engine Lab mechanism & airflow
   textures.js              livery artwork, canvas maps, floor/sky textures
   interior.js              cabin layouts, galleys/lavs and bulkheads
@@ -332,6 +398,7 @@ tools/
   inline.mjs               refresh standalone from existing dist/
   serve.mjs                small zero-dependency static preview server
   check.mjs                Playwright end-to-end browser checks
+  sim-check.mjs            flies the simulator exercise in Node and checks the numbers
 dist/                      built c919.js and c919.css
 docs/screenshots/          screenshots used in this README
 ```
@@ -350,8 +417,9 @@ keyboard shortcuts, About dialog, tablet Studio slide-over, phone layout, reset,
 build with zero external requests, plus the interior view (layout switching and seat counts, crown clipping,
 flight-deck camera and lens, the pilot's eye point, flying from the cockpit, zone tags, exit), the flight
 controls (dock, flap travel, slats, spoilers, opposite ailerons, elevators, rudder, control check, keys) and
-the gear mechanism (door sequence, leg rotation, stowed-wheel envelope). The final run passed **117 checks**
-with no console errors.
+the gear mechanism (door sequence, leg rotation, stowed-wheel envelope) and the flight simulator (start on
+the runway, captions and coach, keys, pause, cockpit view, a full autopilot circuit to a landing, debrief,
+clean exit). The final run passed **134 checks** with no console errors.
 
 ```powershell
 # terminal 1

@@ -14,6 +14,7 @@ import {
 } from './data.js';
 import { createAircraft, FLAP_DETENTS } from './aircraft.js';
 import { createEngineLab } from './engine-lab.js';
+import { createSimulator } from './sim.js';
 import {
   createFloorTexture,
   createPadTexture,
@@ -141,6 +142,7 @@ let explodeAnchors = [];
 let lastExplodedLabelUpdate = 0;
 let interiorHotspotEls = {};
 let pendingInteriorZone = null;
+let sim = null;
 
 const STUDIO_FOG = new THREE.Color(0x091a24);
 const SKY_FOG = new THREE.Color(0xd1eaf8);
@@ -233,7 +235,7 @@ function applyViewOffset() {
   if (!camera) return;
   const w = window.innerWidth;
   const h = window.innerHeight;
-  if (w <= 760) {
+  if (w <= 760 || sim?.active) {
     camera.clearViewOffset();
     camera.updateProjectionMatrix();
     return;
@@ -745,6 +747,43 @@ async function initScene() {
   controls.update();
   controls.saveState();
 
+  // flight simulator (builds its world the first time it is started)
+  sim = createSimulator({
+    scene,
+    camera,
+    controls,
+    aircraft,
+    state,
+    heldKeys,
+    anisotropy: maxAniso,
+    flyCamera,
+    setStick,
+    setRudder,
+    setInteriorZone,
+    setInspectMode,
+    applyTargets,
+    applyViewOffset,
+    syncUI: syncControlsUI,
+    prepare() {
+      if (state.engineLabOpen) leaveEngineLab();
+      if (state.inspect !== 'exterior') setInspectMode('exterior');
+      state.controlsOpen = false;
+      stopControlCheck();
+      setAutoRotate(false);
+      setMode('flight', { instant: true });
+    },
+    restore() {
+      if (state.inspect !== 'exterior') setInspectMode('exterior');
+      setInteriorControls(false);
+      controls.maxDistance = getViewScale() > 1 ? 280 : 118;
+      setMode('hangar', { instant: true });
+      applyViewOffset();
+      setActivePreset('overview');
+      flyCamera(PRESET_BY_ID.overview.pos, PRESET_BY_ID.overview.target, 1.2, 1);
+      syncControlsUI();
+    },
+  });
+
   controls.addEventListener('start', () => {
     if (state.cameraTween) state.cameraTween = null;
     if (!state.autoRotate) state.userTouchedAutoRotate = true;
@@ -790,7 +829,8 @@ function onResize() {
 function applyTargets() {
   if (!state) return;
   const flying = state.mode === 'flight';
-  state.gearTarget = flying ? 1 : state.gearDown ? 0 : 1;
+  // in the simulator the pilot works the gear lever; otherwise flight means gear up
+  state.gearTarget = flying && !sim?.active ? 1 : state.gearDown ? 0 : 1;
   // 11.8 rad/s avoids the 18-blade stroboscopic alias that 21 rad/s produced
   // at 60 fps (one blade pitch per frame made the fan look stationary).
   state.fanTarget = flying || state.enginesOn ? (flying ? 11.8 : 2.2) : 0;
@@ -887,7 +927,7 @@ function setLivery(id) {
 }
 
 function setGearDown(value) {
-  if (state.mode === 'flight') {
+  if (state.mode === 'flight' && !sim?.active) {
     syncControlsUI();
     return;
   }
@@ -1731,6 +1771,7 @@ function nextFeature(direction) {
 
 function resetAll() {
   if (!aircraft) return;
+  if (sim?.active) sim.stop();
   if (state.mode === 'flight') setMode('hangar', { instant: false });
   if (state.engineLabOpen) leaveEngineLab();
   if (state.inspect !== 'exterior') setInspectMode('exterior');
@@ -1873,7 +1914,11 @@ function wireEvents() {
   rudderInput.addEventListener('pointercancel', rudderRelease);
   rudderInput.addEventListener('keyup', rudderRelease);
   rudderInput.addEventListener('blur', rudderRelease);
-  window.addEventListener('keyup', (e) => heldKeys.delete(e.key.toLowerCase()));
+  window.addEventListener('keyup', (e) => {
+    if (sim?.active) sim.onKey(e, false);
+    heldKeys.delete(e.key.toLowerCase());
+  });
+  byId('simStartBtn').addEventListener('click', () => sim?.start());
   window.addEventListener('blur', () => heldKeys.clear());
 
   byId('inspectGrid').addEventListener('click', (e) => {
@@ -1976,6 +2021,11 @@ function wireEvents() {
     if (about.open) return;
     const tag = e.target?.tagName;
     if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
+    // in the simulator every key belongs to the aircraft
+    if (sim?.active) {
+      sim.onKey(e, true);
+      return;
+    }
     const k = e.key.toLowerCase();
     const preset = CAMERA_PRESETS.find((p) => p.key === e.key);
     if (preset) {
@@ -2183,15 +2233,17 @@ function animate(now) {
   aircraft.setExplode(state.explodeAmount);
 
   // aircraft systems
+  const simOn = Boolean(sim?.active);
+  if (simOn) sim.update(rawDt);
   updateFlightControls(dt);
   aircraft.update(dt, state.time, {
-    motionRate: state.reducedMotion ? 4 : 1,
-    airborne: fm,
+    motionRate: state.reducedMotion && !simOn ? 4 : 1,
+    airborne: simOn ? sim.airborne : fm,
     fanSpeed: state.fanTarget,
     power: state.powerTarget,
     gearTarget: state.gearTarget,
     jetStrength:
-      fm * (state.mode === 'flight' || state.enginesOn ? 1 : 0) * (state.engineLabOpen ? 0 : 1),
+      fm * (state.mode === 'flight' || state.enginesOn ? 1 : 0) * (state.engineLabOpen ? 0 : 1) * (simOn ? sim.thrust : 1),
   });
   if (labOpen && engineLab) engineLab.update(dt, state.time);
 
@@ -2199,10 +2251,12 @@ function animate(now) {
   // (held still while the camera is inside, or the cockpit would swim around it)
   const ride = fm * motion * (state.inspect === 'interior' ? 0 : 1);
   const fly = fm * (state.inspect === 'interior' ? 0 : 1);
-  aircraft.root.position.y = ride * (0.08 + Math.sin(state.time * 0.85) * 0.16);
-  aircraft.root.rotation.z = ride * Math.sin(state.time * 0.55) * 0.012 + fly * state.attitude.pitch;
-  aircraft.root.rotation.x = ride * Math.sin(state.time * 0.43 + 1.2) * 0.007 + fly * state.attitude.roll;
-  aircraft.root.rotation.y = fly * state.attitude.yaw;
+  if (!simOn) {
+    aircraft.root.position.y = ride * (0.08 + Math.sin(state.time * 0.85) * 0.16);
+    aircraft.root.rotation.z = ride * Math.sin(state.time * 0.55) * 0.012 + fly * state.attitude.pitch;
+    aircraft.root.rotation.x = ride * Math.sin(state.time * 0.43 + 1.2) * 0.007 + fly * state.attitude.roll;
+    aircraft.root.rotation.y = fly * state.attitude.yaw;
+  }
 
   // floor / clouds / sun
   if (floorGroup) {
@@ -2210,7 +2264,8 @@ function animate(now) {
     floorGroup.visible = fm < 0.972;
   }
   for (const c of cloudItems) {
-    if (fm < 0.004) {
+    // the simulator has its own cloud layer out in the world
+    if (fm < 0.004 || simOn) {
       c.sprite.visible = false;
       continue;
     }
@@ -2222,14 +2277,14 @@ function animate(now) {
     c.sprite.scale.set(sc, sc * 0.5, 1);
   }
   if (sunSprite) {
-    sunSprite.visible = fm > 0.005;
+    sunSprite.visible = fm > 0.005 && !simOn;
     sunSprite.material.opacity = fm * 0.88;
   }
 
   // fog & light mood
   scene.fog.color.lerpColors(STUDIO_FOG, SKY_FOG, fm);
-  scene.fog.near = lerp(95, 108, fm);
-  scene.fog.far = lerp(230, 285, fm);
+  scene.fog.near = simOn ? 2500 : lerp(95, 108, fm);
+  scene.fog.far = simOn ? 58000 : lerp(230, 285, fm);
   hemiLight.intensity = lerp(0.64, 0.95, fm);
   keyLight.intensity = lerp(2.05, 2.75, fm);
   fillLight.intensity = lerp(0.86, 1.35, fm);
@@ -2316,6 +2371,26 @@ window.__C919__ = {
   setRudder,
   startControlCheck,
   stopControlCheck,
+  sim: {
+    start: () => sim?.start(),
+    stop: () => sim?.stop(),
+    action: (name) => sim?.action(name),
+    advance: (seconds) => sim?.advance(seconds),
+    setThrottle: (v) => {
+      if (sim?.flight) sim.flight.throttle = v;
+    },
+    state: () =>
+      sim?.active
+        ? {
+            active: true,
+            paused: sim.paused,
+            autopilot: sim.autopilot,
+            ended: sim.ended,
+            phase: sim.atc.phase().id,
+            flight: { ...sim.flight },
+          }
+        : { active: false },
+  },
   setEngineModule,
   toggleEngineExploded,
   toggleEnginePlaying,

@@ -167,6 +167,10 @@
                 <span>In flight</span>
               </button>
             </div>
+            <button class="sim-launch" id="simStartBtn" type="button" title="Take off, fly a circuit with the tower and land">
+              <svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M3 19.5h18M4.5 15.2l3.2.9 9.9-4.5c1.3-.6 2.2-1.6 1.9-2.3-.3-.7-1.6-.8-2.9-.2l-3.3 1.5-5.6-2.7-1.5.7 3.7 3.5-2.9 1.3-1.9-1-.9.4.3 2.4Z" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round"/></svg>
+              <span><b>Flight simulator · 飞行模拟</b><small>Take off, follow the tower, land</small></span>
+            </button>
           </div>
 
           <div class="studio-section systems-section">
@@ -200,6 +204,8 @@
         <nav class="engine-dock glass" id="engineDock" aria-label="Engine lab controls" hidden></nav>
         <nav class="engine-dock interior-dock glass" id="interiorDock" aria-label="Cabin and flight deck controls" hidden></nav>
         <nav class="engine-dock control-dock glass" id="controlDock" aria-label="Flight controls" hidden></nav>
+        <nav class="engine-dock control-dock sim-dock glass" id="simDock" aria-label="Simulator controls" hidden></nav>
+        <section class="sim-hud" id="simHud" aria-label="Flight simulator" hidden></section>
 
         <div class="interaction-hint" aria-hidden="true">
           <span>DRAG TO ORBIT</span><i></i><span>SCROLL TO ZOOM</span><i></i><span>SELECT A NODE TO INSPECT</span>
@@ -277,6 +283,7 @@
                 <li><b>Orbit</b> — drag; zoom with scroll or pinch; right-drag to pan.</li>
                 <li><b>Features</b> — click a numbered node on the aircraft, the dots, or the arrows on the feature card.</li>
                 <li><b>Views</b> — use the camera dock or keys <kbd>1</kbd>–<kbd>6</kbd>; <kbd>7</kbd> sits you in the captain’s seat.</li>
+                <li><b>Flight simulator</b> — Studio → Flight simulator puts you on the runway of a made-up airfield. Fly with <kbd>W</kbd> <kbd>A</kbd> <kbd>S</kbd> <kbd>D</kbd> or the arrow keys, thrust <kbd>=</kbd> <kbd>−</kbd>, flaps <kbd>[</kbd> <kbd>]</kbd>, gear <kbd>G</kbd>, brakes <kbd>Space</kbd>. The tower talks you round a circuit and a panel explains each term; <kbd>U</kbd> lets the autopilot demonstrate. The radio script and flight model are simplified for learning — not for real flight training.</li>
                 <li><b>Flight controls</b> — Studio → Flight controls opens the flap lever, speedbrake, stick pad and rudder. Keys: <kbd>W</kbd> <kbd>A</kbd> <kbd>S</kbd> <kbd>D</kbd> stick, <kbd>,</kbd> <kbd>.</kbd> rudder, <kbd>[</kbd> <kbd>]</kbd> flaps, <kbd>B</kbd> speedbrake, <kbd>K</kbd> control check.</li>
                 <li><b>Technical inspection</b> — Studio → Technical Inspection, or keys <kbd>X</kbd> X-Ray, <kbd>E</kbd> exploded, <kbd>C</kbd> cutaway, <kbd>L</kbd> Engine Lab. <kbd>Esc</kbd> exits.</li>
                 <li><b>Interior</b> — <kbd>I</kbd> opens the cabin and flight deck: pick a zone from the dock or the tags, switch between the 158 / 164 / 168 / 174-seat layouts, and drag to look around the cockpit.</li>
