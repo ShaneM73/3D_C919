@@ -118,7 +118,8 @@ and Z is spanwise.
 | Flight deck | 5 × 15.4 in displays, integrated sidestick, quiet-dark design |
 
 The wing is a lofted supercritical-style aerofoil with 24-point sections and twist; the fuselage is a
-156-ring variable-radius loft with a full, blunt elliptical radome, upswept tail cone and APU nozzle. The vertical fin,
+156-ring variable-radius loft whose radome side profile is fitted to COMAC's official three-view, with an
+upswept tail cone and APU nozzle. The vertical fin,
 stabilisers, LEAP-1C nacelles, 18-blade fan rotors, pylons and tricycle undercarriage are all generated
 from code.
 
@@ -126,7 +127,12 @@ The cockpit glazing follows the C919's four-pane arrangement: two large windshie
 the crown with a narrow centre post, plus one broad side window per pilot. The China Eastern titles are
 drawn upright and in reading order on both sides of the forward fuselage.
 
-![China Eastern nose detail — blunt radome, four-pane glazing and readable titles](docs/screenshots/nose-detail.png)
+The nose geometry follows the measured outline from the COMAC C919 three-view in the RSOI (figure 1):
+the diameter tapers as a gentle superellipse-like curve, the 5.2 m nose is longer and slimmer than a
+hemispherical cap, and its centreline droops about 0.80 m at the tip. The two windshields meet over this
+sloping crown with a thin centre post.
+
+![China Eastern nose detail — measured C919 radome profile, four-pane glazing and readable titles](docs/screenshots/nose-detail.png)
 
 ## More screenshots
 
@@ -247,7 +253,7 @@ Public references consulted:
 - CCTV via Sina (3 May 2017) — C919 flight-deck glazing uses four large curved windshields rather than six:
   <https://news.sina.cn/gn/2017-05-03/detail-ifyexxhw2156866.d.html>
 - Wikimedia Commons — China Eastern C919 final-approach photographs used as visual references for the
-  blunt radome profile, four-pane cockpit glazing and both-side livery lettering:
+  nose paint layout, four-pane cockpit glazing and both-side livery lettering:
   <https://commons.wikimedia.org/wiki/File:China_Eastern_Airlines_Comac_C919_(B-919G)_on_final_approach_towards_SHA.jpg>
 - CFM International — *The LEAP engine family* (LEAP-1C, 31,000 lbf, 78 in fan):
   <https://www.cfmaeroengines.com/leap>

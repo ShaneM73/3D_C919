@@ -17,7 +17,7 @@ const L2 = PLANE_LENGTH / 2;
 const BODY_TAIL_X = -19.14;
 const TAIL_START_X = -9.7;
 const TAIL_FORM_END = -19.8;
-const NOSE_LEN = 5.02;
+const NOSE_LEN = 5.2;
 const NOSE_X0 = L2 - NOSE_LEN;
 const FUS_CY = 4.06;
 
@@ -120,12 +120,14 @@ function fuselageAt(x) {
 
   if (x > NOSE_X0) {
     const u = clamp((x - NOSE_X0) / NOSE_LEN);
-    // C919's nose stays full well into the flight deck before turning into a
-    // blunt radome — an ellipse-like taper rather than a sharp ogive.
-    const f = Math.sqrt(Math.max(0, 1 - Math.pow(u, 2.25)));
+    // Side-view outline measured from the COMAC C919 three-view (RSOI fig. 1):
+    // the diameter follows a superellipse-like taper, while the centreline
+    // droops about 0.80 m at the radome tip. This gives the longer, gently
+    // sloping "shark nose" of the C919 rather than a spherical or ogive cone.
+    const f = Math.pow(Math.max(0, 1 - Math.pow(u, 2.07)), 0.62);
     ry *= f;
     rz *= f;
-    cy -= 0.44 * Math.pow(u, 1.75);
+    cy -= 0.8 * u * u;
   } else if (x < TAIL_START_X) {
     const p = clamp((TAIL_START_X - x) / (TAIL_START_X - TAIL_FORM_END));
     const f = Math.pow(Math.max(0, 1 - p), 0.6);
