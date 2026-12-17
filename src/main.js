@@ -12,7 +12,7 @@ import {
   DEFAULT_CABIN_CONFIG,
   INTERIOR_ZONES,
 } from './data.js';
-import { createAircraft } from './aircraft.js';
+import { createAircraft, FLAP_DETENTS } from './aircraft.js';
 import { createEngineLab } from './engine-lab.js';
 import {
   createFloorTexture,
@@ -105,6 +105,13 @@ const state = {
   preLabPreset: 'overview',
   preLabInspect: 'exterior',
   interiorZone: 'layout',
+  controlsOpen: false,
+  flaps: 0,
+  speedbrake: false,
+  stick: { roll: 0, pitch: 0 },
+  rudder: 0,
+  controlDemo: null,
+  attitude: { roll: 0, pitch: 0, yaw: 0 },
   cabinConfig: DEFAULT_CABIN_CONFIG,
 };
 
@@ -373,6 +380,46 @@ function populateUI() {
           <b>${c.label}</b><span>${c.business ? '2-class' : '1-class'}</span>
         </button>`
       ).join('')}
+    </div>`;
+
+  // ---- Flight-controls dock ---------------------------------------------------
+  byId('controlDock').innerHTML = `
+    <button class="engine-exit" id="controlExitBtn" type="button" aria-label="Close the flight controls">
+      <svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="m14.5 6.5-5.5 5.5 5.5 5.5" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg>
+      <span>Views</span>
+    </button>
+    <div class="control-group" role="radiogroup" aria-label="Flap lever">
+      <span class="interior-group-label">FLAPS<br>襟翼</span>
+      ${FLAP_DETENTS.map(
+        (d, i) => `
+          <button class="engine-tool flap-btn${i === 0 ? ' is-on' : ''}" type="button" role="radio" aria-checked="${i === 0}"
+            data-flaps="${i}" title="Flaps ${d.label} · ${d.flap}° flap, ${d.slat}° slat">
+            <b>${d.label}</b><span>${d.flap}°</span>
+          </button>`
+      ).join('')}
+    </div>
+    <div class="control-group">
+      <button class="engine-tool" id="speedbrakeBtn" type="button" aria-pressed="false" title="Speedbrakes / ground spoilers  [B]">
+        <svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M3 16.5h18M6 16.5l3.2-7M11 16.5l3.2-7M16 16.5l3.2-7" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>
+        <span>Speedbrake</span>
+      </button>
+    </div>
+    <div class="control-group">
+      <span class="interior-group-label">STICK<br>侧杆</span>
+      <div class="stick-pad" id="stickPad" role="slider" tabindex="0" aria-label="Side-stick: drag to roll and pitch"
+        aria-valuetext="centred" title="Side-stick — drag, or hold W A S D"><i></i></div>
+    </div>
+    <div class="control-group">
+      <label class="rudder-wrap" title="Rudder pedals — drag, or hold , and .">
+        <input id="rudderInput" type="range" min="-100" max="100" value="0" step="1" aria-label="Rudder" />
+        <span>Rudder · 方向舵</span>
+      </label>
+    </div>
+    <div class="control-group">
+      <button class="engine-tool" id="controlCheckBtn" type="button" aria-pressed="false" title="Run the full flight-controls check  [K]">
+        <svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M8 5.5v13l10.5-6.5L8 5.5Z" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/></svg>
+        <span>Control check</span>
+      </button>
     </div>`;
 
   byId('interiorHotspots').innerHTML = INTERIOR_ZONES.map(
@@ -905,9 +952,12 @@ function syncInspectionUI() {
   document.body.classList.toggle('inspect-exploded', !lab && ins === 'exploded');
   document.body.classList.toggle('inspect-cutaway', !lab && ins === 'cutaway');
   document.body.classList.toggle('is-interior', inside);
-  byId('viewDock').hidden = lab || inside;
+  const ctlDock = state.controlsOpen && !lab && !inside;
+  document.body.classList.toggle('is-controls', ctlDock);
+  byId('viewDock').hidden = lab || inside || ctlDock;
   byId('engineDock').hidden = !lab;
   byId('interiorDock').hidden = !inside;
+  byId('controlDock').hidden = !ctlDock;
   $$('[data-interior-zone]').forEach((btn) => {
     const active = btn.dataset.interiorZone === state.interiorZone;
     btn.classList.toggle('is-active', active);
@@ -1142,6 +1192,145 @@ function toggleEngineAirflow(value = !state.engineLabAirflow) {
   state.engineLabAirflow = Boolean(value);
   engineLab.setAirflow(state.engineLabAirflow);
   syncInspectionUI();
+}
+
+// ---------------------------------------------------------------------------
+// Flight controls: flap lever, speedbrake, stick, rudder and the control check
+// ---------------------------------------------------------------------------
+
+// a rear three-quarter view that shows the whole trailing edge and the tail
+const CONTROLS_VIEW = { pos: [-33.5, 16.6, 15.6], target: [-1, 3.6, 7.5] };
+const heldKeys = new Set();
+
+// the pre-flight "flight controls check", as [time s, change]
+const CONTROL_CHECK = [
+  [0.0, { roll: -1 }],
+  [1.3, { roll: 1 }],
+  [2.6, { roll: 0 }],
+  [3.2, { pitch: 1 }],
+  [4.5, { pitch: -1 }],
+  [5.8, { pitch: 0 }],
+  [6.4, { yaw: -1 }],
+  [7.7, { yaw: 1 }],
+  [9.0, { yaw: 0 }],
+  [9.4, { flaps: 4 }],
+  [12.0, { speedbrake: 1 }],
+  [15.4, { speedbrake: 0 }],
+  [16.6, { flaps: 0 }],
+  [22.2, {}],
+];
+
+function setControlsOpen(open, { focus = true } = {}) {
+  state.controlsOpen = Boolean(open);
+  if (state.controlsOpen && focus && state.inspect !== 'interior' && !state.engineLabOpen) {
+    setActivePreset(null);
+    flyCamera(CONTROLS_VIEW.pos, CONTROLS_VIEW.target, 1.3, 1);
+  }
+  if (!state.controlsOpen) stopControlCheck();
+  syncControlsUI();
+}
+
+function setFlaps(detent) {
+  state.flaps = Math.max(0, Math.min(FLAP_DETENTS.length - 1, Math.round(detent)));
+  syncFlightControlsUI();
+}
+
+function setSpeedbrake(on) {
+  state.speedbrake = Boolean(on);
+  syncFlightControlsUI();
+}
+
+function setStick(roll, pitch) {
+  state.stick.roll = clamp(roll, -1, 1);
+  state.stick.pitch = clamp(pitch, -1, 1);
+}
+
+function setRudder(v) {
+  state.rudder = clamp(v, -1, 1);
+}
+
+function startControlCheck() {
+  if (!aircraft) return;
+  state.controlDemo = { t: 0, step: 0, values: { roll: 0, pitch: 0, yaw: 0, flaps: state.flaps, speedbrake: 0 } };
+  if (!state.controlsOpen) setControlsOpen(true);
+  else if (state.inspect !== 'interior' && !state.engineLabOpen) flyCamera(CONTROLS_VIEW.pos, CONTROLS_VIEW.target, 1.3, 1);
+  syncFlightControlsUI();
+}
+
+function stopControlCheck() {
+  if (!state.controlDemo) return;
+  state.controlDemo = null;
+  syncFlightControlsUI();
+}
+
+function syncFlightControlsUI() {
+  if (!byId('controlCheckBtn')) return;
+  const demo = state.controlDemo;
+  const flaps = demo ? demo.values.flaps : state.flaps;
+  const brake = demo ? demo.values.speedbrake > 0 : state.speedbrake;
+  $$('.flap-btn').forEach((btn) => {
+    const on = Number(btn.dataset.flaps) === flaps;
+    btn.classList.toggle('is-on', on);
+    btn.setAttribute('aria-checked', String(on));
+  });
+  const sb = byId('speedbrakeBtn');
+  sb.classList.toggle('is-on', brake);
+  sb.setAttribute('aria-pressed', String(brake));
+  const cc = byId('controlCheckBtn');
+  cc.classList.toggle('is-on', Boolean(demo));
+  cc.setAttribute('aria-pressed', String(Boolean(demo)));
+  cc.querySelector('span').textContent = demo ? 'Checking…' : 'Control check';
+  byId('toggleControls').checked = state.controlsOpen;
+  byId('controlsState').textContent = demo
+    ? 'Control check running'
+    : `Flaps ${FLAP_DETENTS[flaps].label}${brake ? ' · speedbrakes out' : ''}`;
+}
+
+// called every frame: merge the dock, the keyboard and the demo into one command
+function updateFlightControls(dt) {
+  let roll = state.stick.roll;
+  let pitch = state.stick.pitch;
+  let yaw = state.rudder;
+  let flaps = state.flaps;
+  let speedbrake = state.speedbrake ? 1 : 0;
+  if (heldKeys.has('a')) roll -= 1;
+  if (heldKeys.has('d')) roll += 1;
+  if (heldKeys.has('s')) pitch += 1;
+  if (heldKeys.has('w')) pitch -= 1;
+  if (heldKeys.has(',')) yaw -= 1;
+  if (heldKeys.has('.')) yaw += 1;
+
+  const demo = state.controlDemo;
+  if (demo) {
+    demo.t += dt;
+    while (demo.step < CONTROL_CHECK.length && CONTROL_CHECK[demo.step][0] <= demo.t) {
+      Object.assign(demo.values, CONTROL_CHECK[demo.step][1]);
+      demo.step += 1;
+      syncFlightControlsUI();
+    }
+    if (demo.step >= CONTROL_CHECK.length) {
+      stopControlCheck();
+    } else {
+      ({ roll, pitch, yaw, flaps, speedbrake } = demo.values);
+    }
+  }
+  roll = clamp(roll, -1, 1);
+  pitch = clamp(pitch, -1, 1);
+  yaw = clamp(yaw, -1, 1);
+  aircraft.setControls({ flaps, speedbrake, roll, pitch, yaw });
+
+  // show the commanded stick on the pad
+  const knob = byId('stickPad')?.firstElementChild;
+  if (knob) knob.style.transform = `translate(${(roll * 16).toFixed(1)}px, ${(pitch * 16).toFixed(1)}px)`;
+  const rud = byId('rudderInput');
+  if (rud && (demo || heldKeys.has(',') || heldKeys.has('.'))) rud.value = String(Math.round(yaw * 100));
+
+  // in the air the aircraft answers the surfaces: bank, pitch and yaw follow
+  const k = 1 - Math.exp(-dt * 1.7);
+  const act = aircraft.getControls().actual;
+  state.attitude.roll += (act.roll * 0.4 - state.attitude.roll) * k;
+  state.attitude.pitch += (act.pitch * 0.13 - state.attitude.pitch) * k;
+  state.attitude.yaw += (-act.yaw * 0.11 - state.attitude.yaw) * k;
 }
 
 // ---------------------------------------------------------------------------
@@ -1444,6 +1633,7 @@ function syncControlsUI() {
 
   byId('toggleOrbit').checked = state.autoRotate;
   byId('orbitState').textContent = state.autoRotate ? 'Slow orbit' : 'Manual camera';
+  syncFlightControlsUI();
   let note = flying ? 'IN FLIGHT · CLOUD LAYER ACTIVE' : 'HANGAR · STUDIO LIGHTING';
   if (state.engineLabOpen) note = 'ENGINE LAB · SCHEMATIC MECHANISM';
   else if (state.inspect === 'xray') note = 'X-RAY · STRUCTURES EXPOSED';
@@ -1530,6 +1720,13 @@ function resetAll() {
   setLivery('comac');
   if (state.cabinConfig !== DEFAULT_CABIN_CONFIG) setCabinConfig(DEFAULT_CABIN_CONFIG);
   state.interiorZone = 'layout';
+  state.controlsOpen = false;
+  state.controlDemo = null;
+  state.flaps = 0;
+  state.speedbrake = false;
+  setStick(0, 0);
+  setRudder(0);
+  heldKeys.clear();
   state.gearDown = true;
   state.enginesOn = true;
   state.autoRotate = false;
@@ -1591,6 +1788,72 @@ function wireEvents() {
   byId('toggleGear').addEventListener('change', (e) => setGearDown(e.target.checked));
   byId('toggleEngines').addEventListener('change', (e) => setEnginesOn(e.target.checked));
   byId('toggleOrbit').addEventListener('change', (e) => setAutoRotate(e.target.checked));
+  byId('toggleControls').addEventListener('change', (e) => setControlsOpen(e.target.checked));
+
+  const controlDock = byId('controlDock');
+  controlDock.addEventListener('click', (e) => {
+    const flap = e.target.closest('button[data-flaps]');
+    if (flap) {
+      stopControlCheck();
+      setFlaps(Number(flap.dataset.flaps));
+      return;
+    }
+    if (e.target.closest('#speedbrakeBtn')) {
+      stopControlCheck();
+      setSpeedbrake(!state.speedbrake);
+    } else if (e.target.closest('#controlCheckBtn')) {
+      if (state.controlDemo) stopControlCheck();
+      else startControlCheck();
+    } else if (e.target.closest('#controlExitBtn')) {
+      setControlsOpen(false);
+    }
+  });
+  // stick pad: drag to deflect, springs back to centre on release
+  const pad = byId('stickPad');
+  const padMove = (e) => {
+    const r = pad.getBoundingClientRect();
+    setStick(((e.clientX - r.left) / r.width) * 2 - 1, ((e.clientY - r.top) / r.height) * 2 - 1);
+  };
+  pad.addEventListener('pointerdown', (e) => {
+    stopControlCheck();
+    pad.setPointerCapture(e.pointerId);
+    pad.classList.add('is-held');
+    padMove(e);
+  });
+  pad.addEventListener('pointermove', (e) => {
+    if (pad.classList.contains('is-held')) padMove(e);
+  });
+  const padRelease = () => {
+    pad.classList.remove('is-held');
+    setStick(0, 0);
+  };
+  pad.addEventListener('pointerup', padRelease);
+  pad.addEventListener('pointercancel', padRelease);
+  pad.addEventListener('keydown', (e) => {
+    const map = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] };
+    if (!map[e.key]) return;
+    e.preventDefault();
+    e.stopPropagation();
+    stopControlCheck();
+    setStick(...map[e.key]);
+  });
+  pad.addEventListener('keyup', () => setStick(0, 0));
+  pad.addEventListener('blur', () => setStick(0, 0));
+  const rudderInput = byId('rudderInput');
+  rudderInput.addEventListener('input', () => {
+    stopControlCheck();
+    setRudder(Number(rudderInput.value) / 100);
+  });
+  const rudderRelease = () => {
+    rudderInput.value = '0';
+    setRudder(0);
+  };
+  rudderInput.addEventListener('pointerup', rudderRelease);
+  rudderInput.addEventListener('pointercancel', rudderRelease);
+  rudderInput.addEventListener('keyup', rudderRelease);
+  rudderInput.addEventListener('blur', rudderRelease);
+  window.addEventListener('keyup', (e) => heldKeys.delete(e.key.toLowerCase()));
+  window.addEventListener('blur', () => heldKeys.clear());
 
   byId('inspectGrid').addEventListener('click', (e) => {
     const btn = e.target.closest('button[data-inspect]');
@@ -1714,7 +1977,24 @@ function wireEvents() {
       }
       return;
     }
-    if (k === 'g') {
+    if (['w', 'a', 's', 'd', ',', '.'].includes(k)) {
+      // held keys fly the stick and rudder
+      if (!e.repeat) {
+        stopControlCheck();
+        heldKeys.add(k);
+      }
+      return;
+    }
+    if (k === '[' || k === ']') {
+      stopControlCheck();
+      setFlaps(state.flaps + (k === ']' ? 1 : -1));
+    } else if (k === 'b') {
+      stopControlCheck();
+      setSpeedbrake(!state.speedbrake);
+    } else if (k === 'k') {
+      if (state.controlDemo) stopControlCheck();
+      else startControlCheck();
+    } else if (k === 'g') {
       if (state.mode === 'hangar') setGearDown(!state.gearDown);
     } else if (k === 'f') {
       setMode(state.mode === 'flight' ? 'hangar' : 'flight');
@@ -1882,7 +2162,10 @@ function animate(now) {
   aircraft.setExplode(state.explodeAmount);
 
   // aircraft systems
+  updateFlightControls(dt);
   aircraft.update(dt, state.time, {
+    motionRate: state.reducedMotion ? 4 : 1,
+    airborne: fm,
     fanSpeed: state.fanTarget,
     power: state.powerTarget,
     gearTarget: state.gearTarget,
@@ -1894,9 +2177,11 @@ function animate(now) {
   // gentle flight motion (root only; anchors & lights travel with it)
   // (held still while the camera is inside, or the cockpit would swim around it)
   const ride = fm * motion * (state.inspect === 'interior' ? 0 : 1);
+  const fly = fm * (state.inspect === 'interior' ? 0 : 1);
   aircraft.root.position.y = ride * (0.08 + Math.sin(state.time * 0.85) * 0.16);
-  aircraft.root.rotation.z = ride * Math.sin(state.time * 0.55) * 0.012;
-  aircraft.root.rotation.x = ride * Math.sin(state.time * 0.43 + 1.2) * 0.007;
+  aircraft.root.rotation.z = ride * Math.sin(state.time * 0.55) * 0.012 + fly * state.attitude.pitch;
+  aircraft.root.rotation.x = ride * Math.sin(state.time * 0.43 + 1.2) * 0.007 + fly * state.attitude.roll;
+  aircraft.root.rotation.y = fly * state.attitude.yaw;
 
   // floor / clouds / sun
   if (floorGroup) {
@@ -2003,6 +2288,13 @@ window.__C919__ = {
   closeEngineLab,
   setInteriorZone,
   setCabinConfig,
+  setControlsOpen,
+  setFlaps,
+  setSpeedbrake,
+  setStick,
+  setRudder,
+  startControlCheck,
+  stopControlCheck,
   setEngineModule,
   toggleEngineExploded,
   toggleEnginePlaying,
@@ -2015,6 +2307,7 @@ window.__C919__ = {
           target: controls?.target.toArray(),
           flightMix: state.flightMix,
           gear: aircraft?.getGear(),
+          controls: aircraft?.getControls(),
           jetFlowVisible: Boolean(aircraft?.jetFlow?.group.visible),
           fanAngle: aircraft?.rotors?.[0]?.rotation.x ?? null,
           inspect: state.inspect,

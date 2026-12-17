@@ -741,26 +741,6 @@ function drawSeams(ctx, id) {
   ctx.restore();
 }
 
-function drawGearBays(ctx) {
-  // Dark wells straddling the belly seam. The nose gear swings forward into
-  // its bay, so that well runs ahead of the leg; gear-door meshes cover the
-  // wells whenever the doors are shut. The main well hides behind the fairing.
-  ctx.save();
-  ctx.fillStyle = '#071116';
-  for (const [x0, x1, half] of [
-    [14.0, 16.5, 0.034],
-    [-0.5, 1.9, 0.058],
-  ]) {
-    const x = CX(x0);
-    const ww = (x1 - x0) * PX_PER_M;
-    roundRectPath(ctx, x, -20, ww, FUS_H * half + 20, 10);
-    ctx.fill();
-    roundRectPath(ctx, x, FUS_H * (1 - half), ww, FUS_H * half + 20, 10);
-    ctx.fill();
-  }
-  ctx.restore();
-}
-
 function drawPassengerWindows(ctx, id) {
   const winW = WINDOW_ROW.w * PX_PER_M;
   const winH = WINDOW_ROW.h * FRAC_PER_M * FRAC_PX;
@@ -1074,7 +1054,6 @@ export function createFuselageTexture(liveryId, anisotropy = 8) {
 
   addSurfaceShade(ctx, liveryId);
   drawSeams(ctx, liveryId);
-  drawGearBays(ctx);
   drawPassengerWindows(ctx, liveryId);
   drawCockpit(ctx, liveryId);
   drawCabinDoors(ctx, liveryId);

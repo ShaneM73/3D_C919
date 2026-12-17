@@ -521,6 +521,8 @@ export function buildFlightDeck() {
   const defs = createPartDefs();
   const batch = new PartBatch();
   const anchors = {};
+  // parts the aircraft moves with the control commands
+  const levers = {};
   const sideZ = fuselageSideZAt;
   const { seatX, seatZ, bulkheadX } = DECK;
 
@@ -615,14 +617,21 @@ export function buildFlightDeck() {
       const w = 0.2 - k * 0.035;
       rbox(g, M.rubber, [w, 0.012, w], [sx, ty + 0.006 + k * 0.011, sz], { r: 0.005 });
     }
-    rod(g, M.black, V(sx, ty + 0.04, sz), V(sx + 0.015, ty + 0.11, sz - s * 0.008), 0.024, 0.02);
-    const grip = mesh(new THREE.CapsuleGeometry(0.028, 0.1, 5, 14), M.rubber, 'side-stick');
-    grip.position.set(sx + 0.03, ty + 0.185, sz - s * 0.014);
+    const stick = new THREE.Group();
+    stick.name = 'side-stick';
+    stick.position.set(sx, ty + 0.04, sz);
+    g.add(stick);
+    rod(stick, M.black, V(0, 0, 0), V(0.015, 0.07, -s * 0.008), 0.024, 0.02);
+    const grip = mesh(new THREE.CapsuleGeometry(0.028, 0.1, 5, 14), M.rubber, 'side-stick-grip');
+    grip.position.set(0.03, 0.145, -s * 0.014);
     grip.rotation.set(-s * 0.12, 0, -0.25);
-    g.add(grip);
-    rbox(g, M.rubber, [0.05, 0.04, 0.05], [sx + 0.045, ty + 0.25, sz - s * 0.02], { rz: -0.25, r: 0.015 });
-    rbox(g, M.red, [0.016, 0.01, 0.016], [sx + 0.068, ty + 0.268, sz - s * 0.03], { r: 0.004 });
-    if (s < 0) anchors.sidestick = V(sx, ty + 0.3, sz);
+    stick.add(grip);
+    rbox(stick, M.rubber, [0.05, 0.04, 0.05], [0.045, 0.21, -s * 0.02], { rz: -0.25, r: 0.015 });
+    rbox(stick, M.red, [0.016, 0.01, 0.016], [0.068, 0.228, -s * 0.03], { r: 0.004 });
+    if (s < 0) {
+      anchors.sidestick = V(sx, ty + 0.3, sz);
+      levers.stick = stick;
+    }
     // nose-wheel steering tiller outboard of the stick
     const tl = mesh(new THREE.TorusGeometry(0.045, 0.011, 8, 24, Math.PI * 1.5), M.rubber);
     tl.rotation.x = Math.PI / 2;
@@ -722,11 +731,19 @@ export function buildFlightDeck() {
 
   buildCentrePanel().mount(g, batch, onPanel(0, duRow - 0.005), pu, pv, { lit: 0.6 });
   // landing-gear lever with its wheel-shaped knob
-  rod(g, M.satin, onPanel(0, 0.02, 0.002), onPanel(0, 0.04, 0.06), 0.006);
-  const gearKnob = mesh(new THREE.CylinderGeometry(0.02, 0.02, 0.014, 20), M.rubber, 'gear-lever');
-  gearKnob.position.copy(onPanel(0, 0.042, 0.066));
-  gearKnob.rotation.x = Math.PI / 2;
-  g.add(gearKnob);
+  {
+    // travels 6 cm along its slot: down = gear down
+    const lever = new THREE.Group();
+    lever.name = 'gear-lever';
+    g.add(lever);
+    rod(lever, M.satin, onPanel(0, 0.008, 0.002), onPanel(0, 0.012, 0.06), 0.006);
+    const gearKnob = mesh(new THREE.CylinderGeometry(0.02, 0.02, 0.014, 20), M.rubber);
+    gearKnob.position.copy(onPanel(0, 0.013, 0.066));
+    gearKnob.rotation.x = Math.PI / 2;
+    lever.add(gearKnob);
+    levers.gear = lever;
+    levers.gearTravel = pv.clone().multiplyScalar(0.06);
+  }
   for (const s of [-1, 1]) {
     buildWingPanel(s > 0).mount(g, batch, onPanel(s * 0.825, 0.07), pu, pv, { lit: 0.4 });
     // round air outlet
@@ -872,15 +889,25 @@ export function buildFlightDeck() {
       g.add(ccd);
     }
     // speedbrake lever (captain's side) and flap lever (first officer's side)
-    const sb = at(0.085, 0.75);
-    rod(g, M.black, sb, sb.clone().add(V(-0.012, 0.075, 0)), 0.008);
-    rbox(g, M.white, [0.045, 0.05, 0.062], [sb.x - 0.014, sb.y + 0.095, sb.z], { r: 0.016, name: 'speedbrake-lever' });
+    // both levers slide aft along their slots, one legend step per detent
+    const sbLever = new THREE.Group();
+    sbLever.name = 'speedbrake-lever';
+    g.add(sbLever);
+    const sb = at(0.085, 0.765);
+    rod(sbLever, M.black, sb, sb.clone().add(V(-0.012, 0.075, 0)), 0.008);
+    rbox(sbLever, M.white, [0.045, 0.05, 0.062], [sb.x - 0.014, sb.y + 0.095, sb.z], { r: 0.016 });
+    const flapLever = new THREE.Group();
+    flapLever.name = 'flap-lever';
+    g.add(flapLever);
     const fl = at(W - 0.085, 0.765);
-    rod(g, M.black, fl, fl.clone().add(V(-0.012, 0.075, 0)), 0.008);
-    const flapKnob = mesh(new THREE.SphereGeometry(0.036, 18, 12), M.white, 'flap-lever');
+    rod(flapLever, M.black, fl, fl.clone().add(V(-0.012, 0.075, 0)), 0.008);
+    const flapKnob = mesh(new THREE.SphereGeometry(0.036, 18, 12), M.white);
     flapKnob.scale.set(1, 0.85, 1.25);
     flapKnob.position.set(fl.x - 0.014, fl.y + 0.098, fl.z);
-    g.add(flapKnob);
+    flapLever.add(flapKnob);
+    levers.speedbrake = sbLever;
+    levers.flap = flapLever;
+    levers.detentPitch = 0.042;
     // trim rockers and the parking-brake handle
     for (const du of [-0.045, 0.045]) rbox(g, M.black, [0.036, 0.018, 0.028], at(W / 2 + du, 0.4775, 0.008).toArray(), { r: 0.006 });
     const pb = at(0.05, 0.072);
@@ -984,6 +1011,7 @@ export function buildFlightDeck() {
   batch.build(g, defs);
   roofBatch.build(roof, defs);
   g.userData.roof = roof;
+  g.userData.levers = levers;
   anchors.deck = V(18.3, 4.72, 0);
   g.userData.anchors = anchors;
   g.userData.screens = screens;

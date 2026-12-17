@@ -9,6 +9,9 @@ import {
   buildBulkhead,
 } from './interior.js';
 import { buildFlightDeck } from './flight-deck.js';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { buildSlabGeometry, buildOutlineGeometry, makeHinged, setHinge, approach } from './control-surfaces.js';
+import { createLandingGear } from './landing-gear.js';
 import {
   createFuselageTexture,
   createFinDecalTexture,
@@ -64,9 +67,6 @@ const ENG_Y = 0.73 + NACELLE_R;
 const ENG_Z = 6.13;
 const ENG_FRONT_X = 7.37;
 const FAN_FACE_X = 6.42;
-const NOSE_GEAR_X = 14.17;
-const MAIN_GEAR_X = 0.7;
-const MAIN_GEAR_Z = 3.81;
 
 const LIVERIES_BY_ID = Object.fromEntries(LIVERIES.map((l) => [l.id, l]));
 const LIVERY_LOOK = {
@@ -146,33 +146,56 @@ function latheAlongX(profile, material, segments = 56) {
 // fuselage. COMAC's ACAP lists 1.54 m lower-fuselage ground clearance against
 // ~1.98 m for the circular fuselage itself, i.e. the fairing hangs ~0.44 m
 // below the belly; it widens only slightly past the fuselage at the wing root.
+const FAIRING_X_FRONT = 7.6;
+const FAIRING_X_REAR = -4.35;
+const FAIRING_YC = 2.78;
+const FAIRING_N = 2 / 3.2; // superellipse: flat bottom, rounded chines
+
+function fairingSection(x) {
+  const s = clamp((FAIRING_X_FRONT - x) / (FAIRING_X_FRONT - FAIRING_X_REAR));
+  // blunt nose, long tapering tail
+  const u = s < 0.3 ? 1 - s / 0.3 : (s - 0.3) / 0.7;
+  const e = s < 0.3 ? 2.4 : 1.9;
+  const f = Math.pow(Math.max(0, 1 - Math.pow(u, e)), 1 / e);
+  return {
+    halfW: lerp(1.25, 2.12, f),
+    depth: lerp(0.68, 1.24, f), // below the centre line
+    rise: lerp(0.42, 1.02, f), // above it (hidden inside the body)
+  };
+}
+
+// point on the fairing's lower surface; a runs from the keel line (0) round the
+// chine to the widest point (π/2)
+function fairingPoint(x, a, side = 1, lift = 0) {
+  const sec = fairingSection(x);
+  return new THREE.Vector3(
+    x,
+    FAIRING_YC - Math.pow(Math.cos(a), FAIRING_N) * (sec.depth + lift),
+    side * Math.pow(Math.sin(a), FAIRING_N) * (sec.halfW + lift)
+  );
+}
+
+function fairingAngleAt(x, { y, z }) {
+  const sec = fairingSection(x);
+  if (z !== undefined) return Math.asin(Math.pow(clamp(Math.abs(z) / sec.halfW), 1 / FAIRING_N));
+  return Math.acos(Math.pow(clamp((FAIRING_YC - y) / sec.depth), 1 / FAIRING_N));
+}
+
 function buildFairingGeometry() {
-  const X_FRONT = 7.6;
-  const X_REAR = -4.35;
   const N = 48;
   const SEG = 48;
   const positions = [];
   const indices = [];
-  const yc = 2.78;
   for (let i = 0; i <= N; i++) {
-    const s = i / N;
-    const x = lerp(X_FRONT, X_REAR, s);
-    // blunt nose, long tapering tail
-    const u = s < 0.3 ? 1 - s / 0.3 : (s - 0.3) / 0.7;
-    const e = s < 0.3 ? 2.4 : 1.9;
-    const f = Math.pow(Math.max(0, 1 - Math.pow(u, e)), 1 / e);
-    const halfW = lerp(1.25, 2.12, f);
-    const depth = lerp(0.68, 1.24, f); // below yc
-    const rise = lerp(0.42, 1.02, f); // above yc (hidden inside the body)
+    const x = lerp(FAIRING_X_FRONT, FAIRING_X_REAR, i / N);
+    const { halfW, depth, rise } = fairingSection(x);
     for (let j = 0; j <= SEG; j++) {
       const a = (j / SEG) * Math.PI * 2;
       const ca = Math.cos(a);
       const sa = Math.sin(a);
-      // superellipse: flat bottom, rounded chines
-      const n = 2 / 3.2;
-      const zz = Math.sign(ca) * Math.pow(Math.abs(ca), n) * halfW;
-      const yy = sa < 0 ? -Math.pow(-sa, n) * depth : Math.pow(sa, 0.9) * rise;
-      positions.push(x, yc + yy, zz);
+      const zz = Math.sign(ca) * Math.pow(Math.abs(ca), FAIRING_N) * halfW;
+      const yy = sa < 0 ? -Math.pow(-sa, FAIRING_N) * depth : Math.pow(sa, 0.9) * rise;
+      positions.push(x, FAIRING_YC + yy, zz);
     }
   }
   for (let i = 0; i < N; i++) {
@@ -534,11 +557,11 @@ function buildFinGeometry() {
   return geo;
 }
 
-function buildFinDecalGeometry(side) {
+function buildFinDecalGeometry(side, c0 = 0.052, c1 = 0.948, t0 = 0.035, t1 = 0.972) {
   const ts = [];
   const cs = [];
-  for (let i = 0; i <= 26; i++) ts.push(lerp(0.035, 0.972, i / 26));
-  for (let j = 0; j <= 18; j++) cs.push(lerp(0.052, 0.948, j / 18));
+  for (let i = 0; i <= 26; i++) ts.push(lerp(t0, t1, i / 26));
+  for (let j = 0; j <= 18; j++) cs.push(lerp(c0, c1, j / 18));
   const positions = [];
   const uvs = [];
   const indices = [];
@@ -997,18 +1020,6 @@ function buildInterior(m) {
     g.add(holdFloor);
   }
   // landing-gear bay recesses
-  for (const [x, y, w, h] of [
-    [MAIN_GEAR_X, 2.55, 2.8, 0.72],
-    [NOSE_GEAR_X, 2.78, 1.35, 0.62],
-  ]) {
-    const bay = makeMesh(new THREE.BoxGeometry(w, h, 1.7), I.dark, {
-      cast: false,
-      receive: false,
-    });
-    bay.position.set(x, y, 0);
-    g.add(bay);
-  }
-
   g.traverse((o) => {
     if (o.isMesh || o.isInstancedMesh) {
       o.castShadow = false;
@@ -1019,17 +1030,122 @@ function buildInterior(m) {
   return g;
 }
 
+// ---------------------------------------------------------------------------
+// Wing, tail and their control surfaces
+//
+// The fixed wing is lofted in spanwise pieces with the trailing edge left out
+// wherever something moves, and every flap, aileron, spoiler, slat, elevator
+// and the rudder is its own solid on a hinge. Spans and chords follow the
+// usual single-aisle arrangement visible on the C919: two Fowler flap
+// segments per wing split at the trailing-edge kink, an outboard aileron,
+// five spoiler panels ahead of the flaps and five slat segments either side
+// of the engine pylon. Deflection angles are representative, not COMAC data.
+// ---------------------------------------------------------------------------
+
+function sectionPoint(st, c, upper, zs = 0) {
+  const yc = nacaCamber(c, st.camber || 0, st.camberPos);
+  const yt = nacaHalfThickness(c, st.thickness);
+  const dx = -(c - 0.25) * st.chord;
+  const dy = (upper ? yc + yt : yc - yt) * st.chord;
+  const phi = THREE.MathUtils.degToRad(st.twist || 0);
+  const cs = Math.cos(phi);
+  const sn = Math.sin(phi);
+  const rx = dx * cs - dy * sn;
+  const ry = dx * sn + dy * cs;
+  const cant = st.cant || 0;
+  return new THREE.Vector3(
+    st.le + (st.xShift || 0) - 0.25 * st.chord + rx,
+    st.y + ry * Math.cos(cant),
+    (st.z ?? zs) - ry * Math.sin(cant)
+  );
+}
+const wingPt = (z, c, upper) => sectionPoint(evalWing(z), c, upper, z);
+const stabPt = (z, c, upper) => sectionPoint(evalStab(z), c, upper, z);
+const finPt = (t, c, upper) => {
+  const st = finAt(t);
+  const yt = nacaHalfThickness(c, st.thickness);
+  return new THREE.Vector3(st.le - c * st.chord, st.y, (upper ? 1 : -1) * yt * st.chord);
+};
+const midPt = (pt, s, c) => pt(s, c, true).add(pt(s, c, false)).multiplyScalar(0.5);
+
+const INBOARD_FLAP = { z0: 2.3, z1: 6.3 };
+const OUTBOARD_FLAP = { z0: 6.4, z1: 12.4 };
+const AILERON = { z0: 12.75, z1: 15.9, cut: 0.74 };
+const ELEVATOR = { z0: 0.95, z1: 6.0, cut: 0.68 };
+const RUDDER = { t0: 0.07, t1: 1, cut: 0.68 };
+const FLAP_CHORD_IN = 0.9; // metres, near-constant inboard of the kink
+const SLAT_SPANS = [
+  [2.65, 5.25],
+  [6.95, 9.2],
+  [9.26, 11.55],
+  [11.61, 13.9],
+  [13.96, 16.15],
+];
+const SPOILER_SPANS = [
+  { z0: 3.3, z1: 5.2, ground: true },
+  { z0: 6.6, z1: 8.0 },
+  { z0: 8.05, z1: 9.45 },
+  { z0: 9.5, z1: 10.9 },
+  { z0: 10.95, z1: 12.3 },
+];
+const FLAP_TRACKS = [4.35, 7.6, 9.75, 11.85];
+
+// flap lever detents: flap and slat angle in degrees
+export const FLAP_DETENTS = [
+  { label: '0', flap: 0, slat: 0 },
+  { label: '1', flap: 10, slat: 18 },
+  { label: '2', flap: 15, slat: 22 },
+  { label: '3', flap: 25, slat: 22 },
+  { label: 'FULL', flap: 38, slat: 27 },
+];
+const FLAP_FULL = FLAP_DETENTS[FLAP_DETENTS.length - 1].flap;
+const SLAT_FULL = FLAP_DETENTS[FLAP_DETENTS.length - 1].slat;
+
+// chord fraction where the flap begins
+function flapCut(z) {
+  const kink = 1 - FLAP_CHORD_IN / evalWing(WING_KINK_Z).chord;
+  if (z <= WING_KINK_Z) return 1 - FLAP_CHORD_IN / evalWing(z).chord;
+  return lerp(kink, 0.72, clamp((z - WING_KINK_Z) / (OUTBOARD_FLAP.z1 - WING_KINK_Z)));
+}
+
+function spanSteps(s0, s1, pitch = 0.42) {
+  return Math.max(1, Math.ceil(Math.abs(s1 - s0) / pitch));
+}
+
+function outlineOf(m, opts) {
+  const lines = new THREE.LineSegments(buildOutlineGeometry(opts), m.line);
+  lines.userData.noOcclude = true;
+  lines.renderOrder = 2;
+  return lines;
+}
+
 function buildWingGroup(m) {
   const group = new THREE.Group();
   group.name = 'wing-cluster';
 
-  const main = buildSpanAirfoilGeometry({
-    z0: 0.55,
-    z1: WINGLET_Z,
-    steps: 40,
-    closeEnd: false,
-    evaluate: (z) => evalWing(z),
-  }).geometry;
+  // fixed structure: full-chord pieces between the cut-outs
+  const segments = [
+    [0.55, INBOARD_FLAP.z0, null],
+    [INBOARD_FLAP.z0, INBOARD_FLAP.z1, flapCut],
+    [INBOARD_FLAP.z1, OUTBOARD_FLAP.z0, null],
+    [OUTBOARD_FLAP.z0, OUTBOARD_FLAP.z1, flapCut],
+    [OUTBOARD_FLAP.z1, AILERON.z0, null],
+    [AILERON.z0, AILERON.z1, () => AILERON.cut],
+    [AILERON.z1, WINGLET_Z, null],
+  ];
+  const main = mergeGeometries(
+    segments.map(([z0, z1, cut], i) =>
+      buildSlabGeometry({
+        s0: z0,
+        s1: z1,
+        steps: spanSteps(z0, z1),
+        point: wingPt,
+        upper: cut ? (z) => [0, cut(z)] : [0, 1],
+        n: 12,
+        capEnd: i < segments.length - 1,
+      })
+    )
+  );
   const tip = buildSpanAirfoilGeometry({
     z0: 0,
     z1: 1,
@@ -1039,52 +1155,109 @@ function buildWingGroup(m) {
   }).geometry;
 
   const wingSides = {};
+  const controls = [];
   for (const side of [1, -1]) {
     const g = new THREE.Group();
     g.scale.z = side;
     g.add(makeMesh(main, m.wing));
     g.add(makeMesh(tip, m.winglet));
+    const set = { side, flaps: [], slats: [], spoilers: [], aileron: null };
 
-    // Flap-track fairings under the trailing edge
-    for (const z of [5.3, 8.0, 10.7, 13.3]) {
-      const st = evalWing(z, false);
-      const pod = makeMesh(new THREE.SphereGeometry(1, 18, 10), m.pod);
-      pod.scale.set(1.45, 0.14, 0.165);
-      pod.position.set(st.te + 0.72, st.y - 0.12, z);
-      g.add(pod);
+    // ---- Fowler flaps ------------------------------------------------------
+    for (const span of [INBOARD_FLAP, OUTBOARD_FLAP]) {
+      const z0 = span.z0 + 0.015;
+      const z1 = span.z1 - 0.015;
+      const range = (z) => [flapCut(z), 1];
+      const flap = makeMesh(
+        buildSlabGeometry({ s0: z0, s1: z1, steps: spanSteps(z0, z1, 0.6), point: wingPt, upper: range, n: 7, nose: 0.85 }),
+        m.wing
+      );
+      const parts = [flap, outlineOf(m, { s0: z0, s1: z1, steps: spanSteps(z0, z1, 0.6), point: wingPt, range })];
+      // the aft half of each flap-track fairing rides on the flap
+      for (const tz of FLAP_TRACKS) {
+        if (tz < z0 || tz > z1) continue;
+        const low = wingPt(tz, flapCut(tz), false);
+        const aft = makeMesh(new THREE.SphereGeometry(1, 18, 10), m.pod);
+        aft.scale.set(0.52, 0.11, 0.14);
+        aft.position.set(low.x - 0.06, low.y - 0.1, tz);
+        parts.push(aft);
+        const fwd = makeMesh(new THREE.SphereGeometry(1, 18, 10), m.pod);
+        fwd.scale.set(1.25, 0.14, 0.16);
+        fwd.position.set(low.x + 0.62, low.y - 0.06, tz);
+        g.add(fwd);
+      }
+      const pivot = makeHinged(parts, midPt(wingPt, z0, flapCut(z0)), midPt(wingPt, z1, flapCut(z1)));
+      pivot.name = 'flap';
+      g.add(pivot);
+      const zm = (z0 + z1) / 2;
+      set.flaps.push({ pivot, chord: (1 - flapCut(zm)) * evalWing(zm).chord });
     }
 
-    // Panel and control-surface engraving lines
-    const pts = [];
-    for (const c of [0.155, 0.72, 0.8]) {
-      let prev = null;
-      for (let k = 0; k <= 30; k++) {
-        const z = lerp(1.05, 15.0, k / 30);
-        const p = wingPoint(z, c, true, 0.026);
-        if (prev) pts.push(prev.x, prev.y, prev.z, p.x, p.y, p.z);
-        prev = p;
-      }
+    // ---- aileron -----------------------------------------------------------
+    {
+      const z0 = AILERON.z0 + 0.012;
+      const z1 = AILERON.z1 - 0.012;
+      const range = [AILERON.cut, 1];
+      const mesh = makeMesh(
+        buildSlabGeometry({ s0: z0, s1: z1, steps: spanSteps(z0, z1, 0.6), point: wingPt, upper: range, n: 6, nose: 0.9 }),
+        m.wing
+      );
+      const pivot = makeHinged(
+        [mesh, outlineOf(m, { s0: z0, s1: z1, steps: 6, point: wingPt, range })],
+        midPt(wingPt, z0, AILERON.cut),
+        midPt(wingPt, z1, AILERON.cut)
+      );
+      pivot.name = 'aileron';
+      g.add(pivot);
+      set.aileron = pivot;
     }
-    for (const z of [4.2, 7.35, 10.6, 13.7]) {
-      let prev = null;
-      for (let k = 0; k <= 7; k++) {
-        const c = lerp(0.17, 0.8, k / 7);
-        const p = wingPoint(z, c, true, 0.026);
-        if (prev) pts.push(prev.x, prev.y, prev.z, p.x, p.y, p.z);
-        prev = p;
-      }
+
+    // ---- spoilers: thin panels in the upper skin ahead of the flaps ---------
+    for (const sp of SPOILER_SPANS) {
+      const range = (z) => [flapCut(z) - 0.165, flapCut(z) - 0.004];
+      const skin = (z, c, upper) => {
+        const p = wingPt(z, c, true);
+        p.y += upper ? 0.013 : -0.02;
+        return p;
+      };
+      const mesh = makeMesh(
+        buildSlabGeometry({ s0: sp.z0, s1: sp.z1, steps: 4, point: skin, upper: range, n: 3 }),
+        m.wing
+      );
+      const pivot = makeHinged(
+        [mesh, outlineOf(m, { s0: sp.z0, s1: sp.z1, steps: 4, point: skin, range })],
+        wingPt(sp.z0, range(sp.z0)[0], true),
+        wingPt(sp.z1, range(sp.z1)[0], true)
+      );
+      pivot.name = 'spoiler';
+      g.add(pivot);
+      set.spoilers.push({ pivot, ground: Boolean(sp.ground) });
     }
-    const lgeo = new THREE.BufferGeometry();
-    lgeo.setAttribute('position', new THREE.Float32BufferAttribute(pts, 3));
-    const lines = new THREE.LineSegments(lgeo, m.line);
-    lines.userData.noOcclude = true;
-    lines.renderOrder = 2;
-    g.add(lines);
+
+    // ---- leading-edge slats: shells that wrap the nose of the section -------
+    for (const [z0, z1] of SLAT_SPANS) {
+      const shell = (z, c, upper) => {
+        const st = evalWing(z);
+        return sectionPoint({ ...st, le: st.le + 0.016, chord: st.chord + 0.016, thickness: st.thickness * 1.1 }, c, upper, z);
+      };
+      const mesh = makeMesh(
+        buildSlabGeometry({ s0: z0, s1: z1, steps: spanSteps(z0, z1, 0.6), point: shell, upper: [0, 0.15], lower: [0, 0.065], n: 8 }),
+        m.wing
+      );
+      const pivot = makeHinged(
+        [mesh, outlineOf(m, { s0: z0, s1: z1, steps: 5, point: shell, range: [0.02, 0.15] })],
+        wingPt(z0, 0.11, false),
+        wingPt(z1, 0.11, false)
+      );
+      pivot.name = 'slat';
+      g.add(pivot);
+      set.slats.push({ pivot, chord: evalWing((z0 + z1) / 2).chord });
+    }
 
     // Internal wing box: spars and ribs, tucked just beneath the skin. They
     // stay hidden in normal lighting and appear when the skin turns to X-ray.
     const sp = [];
-    for (const c of [0.2, 0.34, 0.66, 0.78]) {
+    for (const c of [0.2, 0.34, 0.58, 0.68]) {
       let prev = null;
       for (let k = 0; k <= 32; k++) {
         const z = lerp(1.2, 15.1, k / 32);
@@ -1096,7 +1269,7 @@ function buildWingGroup(m) {
     for (let z = 3.1; z <= 14.4; z += 1.55) {
       let prev = null;
       for (let k = 0; k <= 9; k++) {
-        const c = lerp(0.17, 0.82, k / 9);
+        const c = lerp(0.17, 0.7, k / 9);
         const p = wingPoint(z, c, true, -0.045);
         if (prev) sp.push(prev.x, prev.y, prev.z, p.x, p.y, p.z);
         prev = p;
@@ -1111,31 +1284,67 @@ function buildWingGroup(m) {
 
     group.add(g);
     wingSides[side > 0 ? 'starboard' : 'port'] = g;
+    controls.push(set);
   }
 
-  return { group, port: wingSides.port, starboard: wingSides.starboard };
+  return { group, port: wingSides.port, starboard: wingSides.starboard, controls };
 }
 
 function buildEmpennage(m) {
   const group = new THREE.Group();
   group.name = 'empennage';
 
-  // Vertical fin body
-  const finGeo = buildFinGeometry();
+  // Vertical fin: fixed box ahead of the rudder hinge line
+  const finGeo = mergeGeometries([
+    buildSlabGeometry({ s0: 0, s1: RUDDER.t0, steps: 2, point: finPt, n: 12, capStart: false, capEnd: true }),
+    buildSlabGeometry({ s0: RUDDER.t0, s1: 1, steps: 24, point: finPt, upper: [0, RUDDER.cut], n: 12, capStart: false }),
+  ]);
   const fin = makeMesh(finGeo, m.fin);
   fin.userData.noOcclude = false;
   group.add(fin);
 
+  // Rudder, carrying its own share of the tail artwork
+  const rt0 = RUDDER.t0 + 0.006;
+  const rudderParts = [
+    makeMesh(
+      buildSlabGeometry({ s0: rt0, s1: 1, steps: 22, point: finPt, upper: [RUDDER.cut, 1], n: 6, nose: 0.9 }),
+      m.fin
+    ),
+  ];
   // Fin decals (separate port/starboard UV orientation so both read correctly)
   for (const side of [1, -1]) {
-    const decal = makeMesh(buildFinDecalGeometry(side), m.finDecal, {
+    const fixed = makeMesh(buildFinDecalGeometry(side, 0.052, RUDDER.cut - 0.004, 0.035, 0.972), m.finDecal, {
       cast: false,
       receive: false,
       noOcclude: true,
     });
-    decal.renderOrder = 3;
-    group.add(decal);
+    fixed.renderOrder = 3;
+    group.add(fixed);
+    const moving = makeMesh(buildFinDecalGeometry(side, RUDDER.cut + 0.012, 0.948, rt0 + 0.006, 0.972), m.finDecal, {
+      cast: false,
+      receive: false,
+      noOcclude: true,
+    });
+    moving.renderOrder = 3;
+    rudderParts.push(moving);
+    // hinge-line engraving
+    const pts = [];
+    let prev = null;
+    for (let k = 0; k <= 12; k++) {
+      const p = finSurfacePoint(lerp(rt0, 0.995, k / 12), RUDDER.cut, side, 0.034);
+      if (prev) pts.push(prev.x, prev.y, prev.z, p.x, p.y, p.z);
+      prev = p;
+    }
+    const lgeo = new THREE.BufferGeometry();
+    lgeo.setAttribute('position', new THREE.Float32BufferAttribute(pts, 3));
+    const line = new THREE.LineSegments(lgeo, m.line);
+    line.userData.noOcclude = true;
+    line.renderOrder = 4;
+    group.add(line);
   }
+  const rudder = makeHinged(rudderParts, midPt(finPt, rt0, RUDDER.cut), midPt(finPt, 1, RUDDER.cut));
+  rudder.name = 'rudder';
+  group.add(rudder);
 
   // Dorsal fin fillet
   const fillet = makeMesh(new THREE.SphereGeometry(1, 24, 12), m.fin);
@@ -1144,40 +1353,47 @@ function buildEmpennage(m) {
   fillet.rotation.z = -0.09;
   group.add(fillet);
 
-  // Horizontal stabilisers
-  const stabGeo = buildSpanAirfoilGeometry({
-    z0: 0.35,
-    z1: STAB_TIP_Z,
-    steps: 18,
-    evaluate: (z) => evalStab(z),
-  }).geometry;
+  // Horizontal stabilisers with elevators
+  const stabSegments = [
+    [0.35, ELEVATOR.z0, null],
+    [ELEVATOR.z0, ELEVATOR.z1, ELEVATOR.cut],
+    [ELEVATOR.z1, STAB_TIP_Z, null],
+  ];
+  const stabGeo = mergeGeometries(
+    stabSegments.map(([z0, z1, cut]) =>
+      buildSlabGeometry({ s0: z0, s1: z1, steps: spanSteps(z0, z1), point: stabPt, upper: cut ? [0, cut] : [0, 1], n: 12 })
+    )
+  );
+  const ez0 = ELEVATOR.z0 + 0.012;
+  const ez1 = ELEVATOR.z1 - 0.012;
+  const elevGeo = buildSlabGeometry({
+    s0: ez0,
+    s1: ez1,
+    steps: spanSteps(ez0, ez1, 0.6),
+    point: stabPt,
+    upper: [ELEVATOR.cut, 1],
+    n: 6,
+    nose: 0.9,
+  });
+  const elevators = [];
   for (const side of [1, -1]) {
     const g = new THREE.Group();
     g.scale.z = side;
     g.add(makeMesh(stabGeo, m.wing));
-
-    const pts = [];
-    for (const c of [0.16, 0.72]) {
-      let prev = null;
-      for (let k = 0; k <= 16; k++) {
-        const z = lerp(0.8, 6.15, k / 16);
-        const st = evalStab(z);
-        // approximate upper surface + small thickness offset
-        const cC = c;
-        const off = (nacaCamber(cC, 0) + nacaHalfThickness(cC, st.thickness)) * st.chord + 0.024;
-        const p = new THREE.Vector3(st.le - cC * st.chord, st.y + off, z);
-        if (prev) pts.push(prev.x, prev.y, prev.z, p.x, p.y, p.z);
-        prev = p;
-      }
-    }
-    const lgeo = new THREE.BufferGeometry();
-    lgeo.setAttribute('position', new THREE.Float32BufferAttribute(pts, 3));
-    const lines = new THREE.LineSegments(lgeo, m.line);
-    lines.userData.noOcclude = true;
-    lines.renderOrder = 2;
-    g.add(lines);
+    const pivot = makeHinged(
+      [
+        makeMesh(elevGeo.clone(), m.wing),
+        outlineOf(m, { s0: ez0, s1: ez1, steps: 8, point: stabPt, range: [ELEVATOR.cut, 1] }),
+      ],
+      midPt(stabPt, ez0, ELEVATOR.cut),
+      midPt(stabPt, ez1, ELEVATOR.cut)
+    );
+    pivot.name = 'elevator';
+    g.add(pivot);
+    elevators.push(pivot);
     group.add(g);
   }
+  group.userData.controls = { rudder, elevators };
   return group;
 }
 
@@ -1785,119 +2001,6 @@ function buildEngines(m) {
 // Landing gear
 // ---------------------------------------------------------------------------
 
-function addWheel(parent, m, x, y, z, ringR, tubeR, hubR, hubW, widthScale = 1) {
-  const tire = makeMesh(new THREE.TorusGeometry(ringR, tubeR, 18, 48), m.rubber);
-  tire.position.set(x, y, z);
-  tire.scale.z = widthScale;
-  parent.add(tire);
-
-  const hub = makeMesh(new THREE.CylinderGeometry(hubR, hubR, hubW, 32), m.hub);
-  hub.rotation.x = Math.PI / 2;
-  hub.position.set(x, y, z);
-  parent.add(hub);
-  const inset = makeMesh(new THREE.CylinderGeometry(hubR * 0.62, hubR * 0.62, hubW + 0.045, 28), m.strut);
-  inset.rotation.x = Math.PI / 2;
-  inset.position.set(x, y, z);
-  parent.add(inset);
-  const cap = makeMesh(new THREE.CylinderGeometry(hubR * 0.22, hubR * 0.22, hubW + 0.085, 20), m.chrome);
-  cap.rotation.x = Math.PI / 2;
-  cap.position.set(x, y, z);
-  parent.add(cap);
-}
-
-function buildNoseGear(m) {
-  const mount = new THREE.Vector3(NOSE_GEAR_X, 2.02, 0);
-  const g = new THREE.Group();
-  g.position.copy(mount);
-  const v = (x, y, z) => new THREE.Vector3(x - mount.x, y - mount.y, z - mount.z);
-
-  addRod(g, v(NOSE_GEAR_X, 2.05, 0), v(NOSE_GEAR_X, 1.28, 0), 0.1, m.strut, 16);
-  addRod(g, v(NOSE_GEAR_X, 1.33, 0), v(NOSE_GEAR_X, 0.46, 0), 0.065, m.chrome, 16);
-  // drag brace
-  addRod(g, v(NOSE_GEAR_X - 0.58, 1.84, 0.02), v(NOSE_GEAR_X - 0.02, 1.1, 0.02), 0.042, m.strut, 10);
-  addRod(g, v(NOSE_GEAR_X - 0.58, 1.36, 0.02), v(NOSE_GEAR_X - 0.18, 1.16, 0.02), 0.028, m.metal, 8);
-  // torque links on each side of the oleo
-  for (const z of [-0.095, 0.095]) {
-    addRod(g, v(NOSE_GEAR_X, 0.98, z), v(NOSE_GEAR_X + 0.19, 0.79, z), 0.026, m.strut, 8);
-    addRod(g, v(NOSE_GEAR_X + 0.19, 0.79, z), v(NOSE_GEAR_X, 0.56, z), 0.026, m.strut, 8);
-  }
-  // axle and steering collar
-  addRod(g, v(NOSE_GEAR_X, 0.38, -0.33), v(NOSE_GEAR_X, 0.38, 0.33), 0.046, m.metal, 14);
-  const collar = makeMesh(new THREE.CylinderGeometry(0.135, 0.135, 0.2, 20), m.strut);
-  collar.position.set(0, 1.42 - mount.y, 0);
-  g.add(collar);
-  // taxi light
-  const lampHousing = makeMesh(new THREE.CylinderGeometry(0.085, 0.085, 0.1, 20), m.strut);
-  lampHousing.rotation.z = Math.PI / 2;
-  lampHousing.position.set(0.12, 1.58 - mount.y, 0);
-  g.add(lampHousing);
-  const lamp = makeMesh(new THREE.CircleGeometry(0.067, 20), m.taxiLight || m.chrome, { cast: false });
-  lamp.rotation.y = Math.PI / 2;
-  lamp.position.set(0.173, 1.58 - mount.y, 0);
-  g.add(lamp);
-
-  // 30 × 8.8R15-class nose tyres, ~0.76 m diameter
-  for (const z of [-0.25, 0.25]) {
-    addWheel(g, m, 0, 0.38 - mount.y, z, 0.25, 0.13, 0.15, 0.17);
-  }
-  return { group: g, mount, kind: 'nose', side: 0 };
-}
-
-function buildMainGear(m, side) {
-  const zc = side * MAIN_GEAR_Z;
-  const mount = new THREE.Vector3(MAIN_GEAR_X, 2.38, zc);
-  const g = new THREE.Group();
-  g.position.copy(mount);
-  const v = (x, y, z) => new THREE.Vector3(x - mount.x, y - mount.y, z - mount.z);
-
-  // oleo
-  // trunnion sits in the wing box, just aft of the rear spar
-  addRod(g, v(MAIN_GEAR_X, 3.25, zc), v(MAIN_GEAR_X, 1.64, zc), 0.142, m.strut, 16);
-  addRod(g, v(MAIN_GEAR_X, 1.68, zc), v(MAIN_GEAR_X, 0.64, zc), 0.09, m.chrome, 16);
-  // bogie beam, oriented spanwise
-  // 46 × 17R20-class tyres (~1.17 m), wheels 0.927 m apart: 8.98 m outer track
-  addRod(g, v(MAIN_GEAR_X, 0.6, zc - 0.5), v(MAIN_GEAR_X, 0.6, zc + 0.5), 0.074, m.strut, 14);
-  addRod(g, v(MAIN_GEAR_X, 0.6, zc - 0.64), v(MAIN_GEAR_X, 0.6, zc + 0.64), 0.06, m.metal, 14);
-  for (const dz of [-0.4635, 0.4635]) {
-    addRod(g, v(MAIN_GEAR_X, 0.6, zc + dz), v(MAIN_GEAR_X, 0.585, zc + dz), 0.085, m.strut, 12);
-    addWheel(g, m, 0, 0.585 - mount.y, zc + dz - mount.z, 0.435, 0.15, 0.3, 0.3, 1.42);
-  }
-  // side stay to the fuselage
-  const inner = -side;
-  addRod(
-    g,
-    v(MAIN_GEAR_X - 0.82, 2.44, zc + inner * 0.82),
-    v(MAIN_GEAR_X, 1.47, zc + inner * 0.04),
-    0.06,
-    m.strut,
-    12
-  );
-  addRod(
-    g,
-    v(MAIN_GEAR_X - 0.82, 2.44, zc + inner * 0.82),
-    v(MAIN_GEAR_X - 0.22, 2.13, zc + inner * 0.4),
-    0.045,
-    m.metal,
-    10
-  );
-  // retraction actuator
-  addRod(
-    g,
-    v(MAIN_GEAR_X - 0.46, 1.94, zc + inner * 0.45),
-    v(MAIN_GEAR_X, 1.56, zc + inner * 0.06),
-    0.036,
-    m.chrome,
-    10
-  );
-  // brake torque lugs
-  for (const dz of [-0.4635, 0.4635]) {
-    const lug = makeMesh(new THREE.BoxGeometry(0.16, 0.22, 0.08), m.metal);
-    lug.position.set(0.0, 0.585 - mount.y + 0.14, zc + dz - mount.z - side * 0.14);
-    g.add(lug);
-  }
-  return { group: g, mount, kind: 'main', side };
-}
-
 // ---------------------------------------------------------------------------
 // Lights
 // ---------------------------------------------------------------------------
@@ -2201,8 +2304,16 @@ export function createAircraft({ anisotropy = 8 } = {}) {
   root.add(engines.group);
 
   // landing gear
-  const gearParts = [buildNoseGear(m), buildMainGear(m, 1), buildMainGear(m, -1)];
-  for (const part of gearParts) root.add(part.group);
+  // landing gear: legs on the airframe, bay doors on the skin they close
+  m.gearDoor = m.fairing.clone();
+  m.gearDoor.side = THREE.DoubleSide;
+  m.gearDoorSkin = m.body.clone();
+  m.gearDoorSkin.side = THREE.DoubleSide;
+  m.gearWell = new THREE.MeshBasicMaterial({ color: 0x05090c });
+  const gear = createLandingGear(m, { fairingPoint, fairingAngleAt });
+  for (const leg of gear.legs) root.add(leg.root);
+  nosePart.add(gear.noseBay.group);
+  for (const bay of gear.mainBays) fairing.add(bay.group);
 
   // navigation lights
   const lights = buildLights(m, root);
@@ -2237,7 +2348,7 @@ export function createAircraft({ anisotropy = 8 } = {}) {
     deckRoof.visible = !interiorDeckOpen;
     crownLimit.constant = interiorDeckOpen ? -40 : -(DECK_BULKHEAD_X - 0.06);
   }
-  const bodyMats = [m.body, m.bodyNose, m.bodyTail];
+  const bodyMats = [m.body, m.bodyNose, m.bodyTail, m.gearDoorSkin];
   const clipMats = [...bodyMats, m.fairing];
   const clipSides = new Map(clipMats.map((mat) => [mat, mat.side]));
   const ghostCandidates = new Set([
@@ -2245,6 +2356,8 @@ export function createAircraft({ anisotropy = 8 } = {}) {
     m.bodyNose,
     m.bodyTail,
     m.fairing,
+    m.gearDoor,
+    m.gearDoorSkin,
     m.wing,
     m.winglet,
     m.fin,
@@ -2288,6 +2401,7 @@ export function createAircraft({ anisotropy = 8 } = {}) {
     livery: 'comac',
     gear: 0,
     gearTarget: 0,
+    airborne: 0,
     fanSpeed: 2.0,
     power: 0.35,
     time: 0,
@@ -2309,30 +2423,14 @@ export function createAircraft({ anisotropy = 8 } = {}) {
     m.winglet.color.set(look.winglet);
     m.nacelleAccent.color.set(look.nacelleAccent);
     m.fairing.color.set(look.fairing);
+    m.gearDoor.color.set(look.fairing);
   }
 
   function applyGearVisual() {
-    const e = easeInOut(clamp(state.gear));
     const ex = easeInOut(clamp(state.explode));
-    for (const part of gearParts) {
-      const g = part.group;
-      g.visible = state.gear < 0.992;
-      if (part.kind === 'nose') {
-        g.position.set(
-          part.mount.x + 0.8 * ex,
-          part.mount.y + 0.22 * e - 2.2 * ex,
-          part.mount.z
-        );
-        g.scale.set(1 - 0.08 * e, 1 - 0.945 * e, 1 - 0.08 * e);
-      } else {
-        g.position.set(
-          part.mount.x - 0.28 * e + 0.5 * ex,
-          part.mount.y + 0.18 * e - 2.05 * ex,
-          part.mount.z - part.side * 1.72 * e + part.side * 2.15 * ex
-        );
-        g.scale.set(1 - 0.18 * e, 1 - 0.955 * e, 1 - 0.34 * e);
-      }
-    }
+    gear.set(state.gear, state.airborne);
+    gear.nose.root.position.set(0.8 * ex, -2.2 * ex, 0);
+    for (const leg of gear.mains) leg.root.position.set(0.5 * ex, -2.05 * ex, leg.side * 2.15 * ex);
   }
 
   function restoreInspectVisuals() {
@@ -2445,11 +2543,77 @@ export function createAircraft({ anisotropy = 8 } = {}) {
     applyGearVisual();
   }
 
-  function update(dt, time, { fanSpeed, power, gearTarget, jetStrength } = {}) {
+  // ---- flight controls -------------------------------------------------------
+  // `command` is what the crew asks for; `ctl` is where the actuators have got
+  // to. Flaps and slats run at a few degrees per second, the primary surfaces
+  // follow the stick almost at once.
+  const command = { flaps: 0, speedbrake: 0, roll: 0, pitch: 0, yaw: 0 };
+  const ctl = { flap: 0, slat: 0, speedbrake: 0, roll: 0, pitch: 0, yaw: 0 };
+  const tailControls = empennage.userData.controls;
+  const deckLevers = interior.userData.deck.userData.levers;
+  const RAD = Math.PI / 180;
+
+  function applyControls() {
+    const fk = ctl.flap / FLAP_FULL;
+    const sk = ctl.slat / SLAT_FULL;
+    for (const w of wings.controls) {
+      for (const f of w.flaps) {
+        // Fowler motion: the flap runs aft on its tracks first, then rotates
+        const travel = f.chord * 0.5 * (1 - (1 - fk) * (1 - fk));
+        const drop = f.chord * (0.05 * fk + 0.09 * fk * fk);
+        setHinge(f.pivot, ctl.flap * RAD, -travel, -drop, 0);
+      }
+      for (const sl of w.slats) {
+        setHinge(sl.pivot, -ctl.slat * 0.8 * RAD, sl.chord * 0.07 * sk, -sl.chord * 0.042 * sk, 0);
+      }
+      // the down-going wing's spoilers help the aileron roll the aircraft
+      const rollAssist = Math.max(0, w.side * ctl.roll) * 30;
+      for (const sp of w.spoilers) {
+        const up = sp.ground ? ctl.speedbrake * 48 : Math.max(ctl.speedbrake * 34, rollAssist);
+        setHinge(sp.pivot, -up * RAD);
+      }
+      // ailerons droop a little with the flaps
+      setHinge(w.aileron, (-w.side * ctl.roll * 22 + 5 * fk) * RAD);
+    }
+    const elev = -ctl.pitch * (ctl.pitch > 0 ? 26 : 17) * RAD;
+    for (const e of tailControls.elevators) setHinge(e, elev);
+    setHinge(tailControls.rudder, ctl.yaw * 28 * RAD);
+
+    // the same commands move the levers in the flight deck
+    deckLevers.stick.rotation.set(ctl.roll * 0.3, 0, ctl.pitch * 0.3);
+    deckLevers.flap.position.x = -(ctl.flap / FLAP_FULL) * 4 * deckLevers.detentPitch;
+    deckLevers.speedbrake.position.x = -ctl.speedbrake * 4 * deckLevers.detentPitch;
+    deckLevers.gear.position.copy(deckLevers.gearTravel).multiplyScalar(state.gearTarget);
+  }
+
+  function setControls(next = {}) {
+    if (next.flaps !== undefined) command.flaps = Math.round(clamp(next.flaps, 0, FLAP_DETENTS.length - 1));
+    if (next.speedbrake !== undefined) command.speedbrake = clamp(next.speedbrake);
+    if (next.roll !== undefined) command.roll = clamp(next.roll, -1, 1);
+    if (next.pitch !== undefined) command.pitch = clamp(next.pitch, -1, 1);
+    if (next.yaw !== undefined) command.yaw = clamp(next.yaw, -1, 1);
+  }
+
+  function updateControls(dt, rate = 1) {
+    const detent = FLAP_DETENTS[command.flaps];
+    ctl.flap = approach(ctl.flap, detent.flap, dt * 7.5 * rate);
+    ctl.slat = approach(ctl.slat, detent.slat, dt * 7.5 * rate);
+    ctl.speedbrake = approach(ctl.speedbrake, command.speedbrake, dt * 1.7 * rate);
+    ctl.roll = approach(ctl.roll, command.roll, dt * 3.4);
+    ctl.pitch = approach(ctl.pitch, command.pitch, dt * 3.4);
+    ctl.yaw = approach(ctl.yaw, command.yaw, dt * 2.8);
+    applyControls();
+  }
+
+  // a full gear cycle — doors, travel, doors — takes about seven seconds
+  const GEAR_CYCLE_S = 7;
+
+  function update(dt, time, { fanSpeed, power, gearTarget, jetStrength, airborne, motionRate = 1 } = {}) {
     state.time = time;
+    updateControls(dt, motionRate);
     if (gearTarget !== undefined) state.gearTarget = gearTarget;
-    state.gear += (state.gearTarget - state.gear) * (1 - Math.pow(0.001, dt * 1.28));
-    if (Math.abs(state.gearTarget - state.gear) < 0.001) state.gear = state.gearTarget;
+    if (airborne !== undefined) state.airborne = clamp(airborne);
+    state.gear = approach(state.gear, state.gearTarget, (dt / GEAR_CYCLE_S) * motionRate);
     applyGearVisual();
 
     if (fanSpeed !== undefined) state.fanSpeed += (fanSpeed - state.fanSpeed) * Math.min(1, dt * 2.2);
@@ -2489,7 +2653,7 @@ export function createAircraft({ anisotropy = 8 } = {}) {
   return {
     root,
     materials: m,
-    gearParts,
+    gear,
     rotors: engines.rotors,
     coreRotors: engines.coreRotors,
     jetFlow,
@@ -2505,6 +2669,8 @@ export function createAircraft({ anisotropy = 8 } = {}) {
     getInteriorDeckOpen: () => interiorDeckOpen,
     deckAnchors: interior.userData.deck.userData.anchors,
     parts: { nosePart, tailPart, empennage, fairing, wings, engines, mainBody, interior, liner },
+    setControls,
+    getControls: () => ({ command: { ...command }, actual: { ...ctl } }),
     setGearTarget(v) {
       state.gearTarget = clamp(v);
     },

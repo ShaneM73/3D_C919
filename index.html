@@ -181,6 +181,11 @@
               <input type="checkbox" id="toggleEngines" checked />
               <i class="switch" aria-hidden="true"></i>
             </label>
+            <label class="toggle-row" for="toggleControls">
+              <span><b>Flight controls</b><small id="controlsState">Flaps 0 · surfaces neutral</small></span>
+              <input type="checkbox" id="toggleControls" />
+              <i class="switch" aria-hidden="true"></i>
+            </label>
             <label class="toggle-row" for="toggleOrbit">
               <span><b>Auto orbit</b><small id="orbitState">Manual camera</small></span>
               <input type="checkbox" id="toggleOrbit" />
@@ -194,6 +199,7 @@
         <nav class="view-dock glass" id="viewDock" aria-label="Camera views"></nav>
         <nav class="engine-dock glass" id="engineDock" aria-label="Engine lab controls" hidden></nav>
         <nav class="engine-dock interior-dock glass" id="interiorDock" aria-label="Cabin and flight deck controls" hidden></nav>
+        <nav class="engine-dock control-dock glass" id="controlDock" aria-label="Flight controls" hidden></nav>
 
         <div class="interaction-hint" aria-hidden="true">
           <span>DRAG TO ORBIT</span><i></i><span>SCROLL TO ZOOM</span><i></i><span>SELECT A NODE TO INSPECT</span>

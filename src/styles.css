@@ -1452,6 +1452,95 @@ body.is-interior #featureDots {
   display: none;
 }
 
+/* Flight-controls dock: flap lever, speedbrake, stick pad, rudder, demo */
+.control-dock {
+  align-items: center;
+}
+
+.control-dock .engine-exit {
+  align-self: stretch;
+}
+
+.control-group {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding-left: 6px;
+  border-left: 1px solid rgba(172, 223, 223, 0.13);
+}
+
+.flap-btn {
+  min-width: 38px;
+}
+
+.flap-btn b {
+  font: 600 11px/1 var(--font-mono);
+}
+
+.flap-btn span {
+  font-size: 7px;
+  opacity: 0.7;
+}
+
+.stick-pad {
+  position: relative;
+  flex: 0 0 auto;
+  width: 48px;
+  height: 48px;
+  border: 1px solid rgba(170, 224, 223, 0.2);
+  border-radius: 12px;
+  background:
+    linear-gradient(rgba(170, 224, 223, 0.16), rgba(170, 224, 223, 0.16)) 50% 50% / 1px 100% no-repeat,
+    linear-gradient(rgba(170, 224, 223, 0.16), rgba(170, 224, 223, 0.16)) 50% 50% / 100% 1px no-repeat,
+    rgba(255, 255, 255, 0.03);
+  cursor: grab;
+  touch-action: none;
+}
+
+.stick-pad:focus-visible {
+  outline: 2px solid var(--mint);
+  outline-offset: 2px;
+}
+
+.stick-pad.is-held {
+  cursor: grabbing;
+}
+
+.stick-pad i {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 16px;
+  height: 16px;
+  margin: -8px 0 0 -8px;
+  border-radius: 50%;
+  background: linear-gradient(145deg, #87e7db, #59c9c1);
+  box-shadow: 0 2px 9px rgba(52, 167, 160, 0.4);
+  pointer-events: none;
+}
+
+.rudder-wrap {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 5px;
+  padding: 0 4px;
+  color: rgba(222, 242, 242, 0.5);
+  font: 500 8.5px/1 var(--font-body);
+}
+
+.rudder-wrap input {
+  width: 88px;
+  height: 16px;
+  margin: 0;
+  accent-color: #6ce0d2;
+  cursor: grab;
+}
+
+body.is-controls .interaction-hint {
+  display: none;
+}
+
 /* Interior dock: zone groups + seat-layout switch */
 .interior-group-label {
   display: flex;
