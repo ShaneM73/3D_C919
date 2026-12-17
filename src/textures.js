@@ -905,8 +905,15 @@ export function createInteriorLinerTexture(anisotropy = 8) {
     ctx.fillStyle = '#9aa3a8';
     ctx.fillRect(0, Math.min(y0, y1), deckX, Math.abs(y1 - y0));
   }
-  // flight deck: charcoal lining
-  ctx.fillStyle = '#3b444b';
+  // flight deck: pale grey lining, near-white over the crown (as on the
+  // delivered aircraft), a little darker low on the sidewalls
+  const dg = ctx.createLinearGradient(0, 0, 0, FUS_H);
+  dg.addColorStop(0.0, '#e9eaea');
+  dg.addColorStop(0.3, '#d9dcdc');
+  dg.addColorStop(0.5, '#c4c8c9');
+  dg.addColorStop(0.7, '#d9dcdc');
+  dg.addColorStop(1.0, '#e9eaea');
+  ctx.fillStyle = dg;
   ctx.fillRect(deckX, 0, FUS_W - deckX, FUS_H);
 
   // windows with a pale sky and a moulded reveal

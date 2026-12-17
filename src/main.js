@@ -195,7 +195,7 @@ function getViewFov() {
   const aspect = window.innerWidth / Math.max(window.innerHeight, 1);
   // sitting in the flight deck needs a natural, wide human field of view
   if (state.inspect === 'interior' && !state.engineLabOpen && ZONE_BY_ID[state.interiorZone]?.group === 'deck') {
-    return aspect < 0.86 ? 78 : 62;
+    return aspect < 0.86 ? 84 : 70;
   }
   return aspect < 0.86 ? 40 : 32;
 }

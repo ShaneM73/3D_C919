@@ -182,14 +182,23 @@ pane outlines. Inside:
   inboard for each pilot, plus a systems/checklist display low in the centre.
 - The standby instrument and the gear lever between the inner displays.
 - The glareshield, with the flight control panel, EFIS panels and master warning/caution lights.
-- Head-up display combiners.
+- Head-up display combiners (stowed).
 - The forward and aft overhead panel.
 - The centre pedestal, with thrust, speedbrake and flap levers, radio panels and the parking brake.
 - Side-sticks, steering tillers and EFBs on the side consoles.
 - Rudder pedals and a fold-down observer seat.
 
-The cockpit camera switches to a wide lens. Display contents, switch layouts and furniture sizes are
-illustrative, not COMAC drawings.
+Colours and arrangement follow photographs of the delivered aircraft:
+- pale-grey lining, side consoles and pedestal;
+- cream leather pilot seats with grey sheepskin cushions;
+- a dark main panel with the four displays nearly edge to edge and a small standby display between them;
+- a dark glareshield and coaming running forward to the base of the windshields;
+- a dark overhead with lit annunciators along its forward rows;
+- black keypads and two black thrust-lever handles on the pedestal;
+- EFB tablets mounted on the window frames.
+
+The HUD combiners are shown stowed. The cockpit camera switches to a wide lens. Display contents, switch
+layouts and furniture sizes are illustrative, not COMAC drawings.
 
 ## More screenshots
 
@@ -336,6 +345,8 @@ Public references consulted:
   forward/aft overhead and pedestal contents: <https://www.sohu.com/a/259408587_374749>
 - Aviation Week / ATW — C919 dual upward-hinging overwing exits:
   <https://atwonline.com/shownews/singapore-airshow/comac-shares-more-details-c919-family-configurations>
+- Chinaflier forum, *详解C919驾驶舱* (photos by goneless and others) — flight-deck photographs used as the
+  visual reference for colours and layout: <https://bbs.chinaflier.com/thread-241407-1-1.html>
 - Public reporting on the delivered C919 flight deck (5 × 15.4 in displays, sidestick, quiet-dark design)
   and on the COMAC prototype / China Eastern liveries.
 

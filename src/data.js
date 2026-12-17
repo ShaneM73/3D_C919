@@ -409,10 +409,10 @@ export const INTERIOR_ZONES = [
     title: 'Two-crew flight deck',
     zh: '双人制驾驶舱',
     body:
-      'Two pilots sit behind four large windshield panes — two broad windshields and one side window each — instead of the usual six. Fly-by-wire controls, integrated side-sticks, five 15.4-inch displays and a “quiet-dark” philosophy keep the deck uncluttered; an observer seat folds down behind.',
+      'Two pilots sit behind four large windshield panes — two broad windshields and one side window each — instead of the usual six. The deck is light grey with cream leather seats; fly-by-wire controls, integrated side-sticks, five 15.4-inch displays and a “quiet-dark” philosophy keep it uncluttered, and an observer seat folds down behind.',
     facts: ['2 crew + observer', '4-pane windshield', 'Fly-by-wire'],
     anchor: [15.9, 4.95, 0.62],
-    view: { pos: [15.2, 5.05, 0.0], target: [17.4, 4.45, 0] },
+    view: { pos: [15.3, 5.16, 0.0], target: [17.7, 4.62, 0] },
   },
   {
     id: 'panel',
@@ -437,7 +437,7 @@ export const INTERIOR_ZONES = [
     title: 'Glareshield & HUD',
     zh: '遮光板与平视显示器',
     body:
-      'Along the glareshield: the flight control panel for autopilot and autothrust (speed, heading, altitude, vertical speed) in the centre, an EFIS control panel for each pilot, and master warning and caution lights at each end. A head-up display combiner hangs in front of the pilot’s eyes.',
+      'Along the glareshield: the flight control panel for autopilot and autothrust (speed, heading, altitude, vertical speed) in the centre, an EFIS control panel for each pilot, and master warning and caution lights at each end. Above each seat, a head-up display combiner can fold down in front of the pilot.',
     facts: ['Flight control panel', 'EFIS panels', 'Head-up display'],
     anchor: [17.2, 4.68, 0],
     view: { pos: [16.25, 4.85, 0.32], target: [17.25, 4.6, -0.1] },
