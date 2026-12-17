@@ -189,13 +189,20 @@ pane outlines. Inside:
 - Rudder pedals and a fold-down observer seat.
 
 Colours and arrangement follow photographs of the delivered aircraft:
-- pale-grey lining, side consoles and pedestal;
-- cream leather pilot seats with grey sheepskin cushions;
-- a dark main panel with the four displays nearly edge to edge and a small standby display between them;
-- a dark glareshield and coaming running forward to the base of the windshields;
+- pale-grey lining and side consoles; cream leather pilot seats with grey sheepskin cushions;
+- a dark taupe main panel with four displays nearly edge to edge: PFD over a compass rose outboard, the
+  weather-radar map beside a systems page inboard, and a small standby display between them;
+- fold-out tables in the knee panel and a standby compass on the windshield centre post;
+- a black glareshield and coaming running forward to the base of the windshields;
+- the fifth display (route and electronic checklist) in a keyboard housing with two multifunction
+  keyboards and trackballs;
+- a dark pedestal:
+  - forward: two thrust levers with white roller grips and red fuel cutoff switches, a white-handled
+    speedbrake (captain's side) and a white flaps/slats knob (first officer's side), radio panels, and
+    black cursor-control palm rests;
+  - aft: parking brake, ram-air turbine and cockpit-door panels;
 - a dark overhead with lit annunciators along its forward rows;
-- black keypads and two black thrust-lever handles on the pedestal;
-- EFB tablets mounted on the window frames.
+- EFB tablets on the window frames.
 
 The HUD combiners are shown stowed. The cockpit camera switches to a wide lens. Display contents, switch
 layouts and furniture sizes are illustrative, not COMAC drawings.

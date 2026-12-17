@@ -83,7 +83,10 @@ export function createInteriorMaterials() {
     doorStrip: new THREE.MeshBasicMaterial({ color: 0xe0574f, toneMapped: false }),
     // flight deck
     deckFloor: std(0x3a3f44, 0.95, 0.02),
-    panel: std(0x1f2327, 0.6, 0.25),
+    panel: std(0x3a352f, 0.62, 0.2),
+    pedestal: std(0x2a2c2f, 0.6, 0.25),
+    leverWhite: std(0xe4e4e0, 0.45, 0.05, { emissive: 0x2a2a28, emissiveIntensity: 0.3 }),
+    cutoff: std(0xc8231e, 0.45, 0.05, { emissive: 0x3a0806, emissiveIntensity: 0.4 }),
     coaming: std(0x16191c, 0.95, 0.05),
     panelLight: std(0x3a434b, 0.58, 0.25),
     console: std(0x2f363d, 0.6, 0.22),
@@ -668,6 +671,283 @@ function efbTexture() {
   });
 }
 
+// Display formats after the photographs: outer screens carry the PFD over a
+// compass rose, inner screens the weather-radar map beside a systems page,
+// and the lower centre screen a route page beside the electronic checklist.
+function outerDisplayTexture() {
+  return canvasTex(640, 400, (ctx, w, h) => {
+    drawBezel(ctx, w, h);
+    const pw = w * 0.62;
+    const ph = h * 0.6;
+    const ox = w * 0.06;
+    const oy = h * 0.05;
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(ox + pw * 0.2, oy + 8, pw * 0.6, ph - 8);
+    ctx.clip();
+    ctx.fillStyle = '#2d7fd0';
+    ctx.fillRect(ox, oy, pw, ph * 0.55);
+    ctx.fillStyle = '#8a4b22';
+    ctx.fillRect(ox, oy + ph * 0.55, pw, ph);
+    ctx.strokeStyle = '#fff';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(ox, oy + ph * 0.55);
+    ctx.lineTo(ox + pw, oy + ph * 0.55);
+    for (const d of [-30, -15, 15, 30]) {
+      ctx.moveTo(ox + pw * 0.44, oy + ph * 0.55 + d);
+      ctx.lineTo(ox + pw * 0.56, oy + ph * 0.55 + d);
+    }
+    ctx.stroke();
+    ctx.restore();
+    ctx.strokeStyle = '#ffd400';
+    ctx.lineWidth = 5;
+    ctx.beginPath();
+    ctx.moveTo(ox + pw * 0.33, oy + ph * 0.55);
+    ctx.lineTo(ox + pw * 0.45, oy + ph * 0.55);
+    ctx.moveTo(ox + pw * 0.55, oy + ph * 0.55);
+    ctx.lineTo(ox + pw * 0.67, oy + ph * 0.55);
+    ctx.stroke();
+    for (const [x, v] of [
+      [ox, '250'],
+      [ox + pw * 0.82, '12000'],
+    ]) {
+      ctx.fillStyle = '#3c4650';
+      ctx.fillRect(x, oy + 8, pw * 0.17, ph - 8);
+      ctx.fillStyle = '#000';
+      ctx.fillRect(x + 3, oy + ph * 0.5, pw * 0.17 - 6, 30);
+      ctx.fillStyle = '#fff';
+      ctx.font = 'bold 20px Arial';
+      ctx.textAlign = 'center';
+      ctx.fillText(v, x + pw * 0.085, oy + ph * 0.5 + 22);
+    }
+    // compass rose below
+    const cx = ox + pw / 2;
+    const cy = h * 1.02;
+    ctx.strokeStyle = '#e8ecef';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.arc(cx, cy, h * 0.34, Math.PI * 1.1, Math.PI * 1.9);
+    ctx.stroke();
+    for (let a = 1.12; a < 1.9; a += 0.06) {
+      ctx.beginPath();
+      ctx.moveTo(cx + Math.cos(a * Math.PI) * h * 0.34, cy + Math.sin(a * Math.PI) * h * 0.34);
+      ctx.lineTo(cx + Math.cos(a * Math.PI) * h * 0.3, cy + Math.sin(a * Math.PI) * h * 0.3);
+      ctx.stroke();
+    }
+    ctx.strokeStyle = '#ff3cf2';
+    ctx.beginPath();
+    ctx.moveTo(cx, cy - h * 0.33);
+    ctx.lineTo(cx, cy - h * 0.12);
+    ctx.stroke();
+    // right column: engine bars and messages
+    ctx.fillStyle = '#0e151b';
+    ctx.fillRect(w * 0.71, h * 0.05, w * 0.27, h * 0.9);
+    ctx.fillStyle = '#e6edf0';
+    ctx.font = 'bold 15px Arial';
+    ctx.textAlign = 'left';
+    ['N1  82.0', 'N1  82.1', 'EGT 615', 'EGT 618', 'FF  1240', 'FF  1236'].forEach((t, i) =>
+      ctx.fillText(t, w * 0.73, h * (0.14 + i * 0.075))
+    );
+    ctx.fillStyle = '#33e05a';
+    ctx.fillText('CABIN ALT', w * 0.73, h * 0.66);
+    ctx.fillStyle = '#ffb020';
+    ctx.fillText('SEAT BELTS', w * 0.73, h * 0.76);
+  });
+}
+
+function innerDisplayTexture() {
+  return canvasTex(640, 400, (ctx, w, h) => {
+    drawBezel(ctx, w, h);
+    const mw = w * 0.62;
+    const cx = mw * 0.5;
+    const cy = h * 0.96;
+    // weather returns first, under the range rings
+    const blob = (x, y, r, col) => {
+      ctx.fillStyle = col;
+      ctx.beginPath();
+      ctx.ellipse(x, y, r, r * 0.6, 0.4, 0, Math.PI * 2);
+      ctx.fill();
+    };
+    blob(cx - 110, cy - 200, 70, 'rgba(46,200,70,0.85)');
+    blob(cx + 90, cy - 250, 60, 'rgba(46,200,70,0.85)');
+    blob(cx - 100, cy - 205, 34, 'rgba(255,220,0,0.9)');
+    blob(cx + 95, cy - 250, 26, 'rgba(255,220,0,0.9)');
+    blob(cx - 96, cy - 206, 12, 'rgba(240,40,40,0.95)');
+    ctx.strokeStyle = '#e8ecef';
+    ctx.lineWidth = 2;
+    for (const r of [0.45, 0.88]) {
+      ctx.beginPath();
+      ctx.arc(cx, cy, h * r, Math.PI * 1.15, Math.PI * 1.85);
+      ctx.stroke();
+    }
+    ctx.strokeStyle = '#ff3cf2';
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.moveTo(cx, cy - 12);
+    ctx.lineTo(cx + 30, cy - 160);
+    ctx.lineTo(cx + 10, cy - 320);
+    ctx.stroke();
+    ctx.strokeStyle = '#ffd400';
+    ctx.beginPath();
+    ctx.moveTo(cx, cy - 26);
+    ctx.lineTo(cx, cy);
+    ctx.moveTo(cx - 14, cy - 15);
+    ctx.lineTo(cx + 14, cy - 15);
+    ctx.stroke();
+    // systems page on the right
+    const sx = mw + 8;
+    ctx.fillStyle = '#0d141a';
+    ctx.fillRect(sx, 8, w - sx - 8, h - 16);
+    ctx.strokeStyle = '#33e05a';
+    ctx.lineWidth = 3;
+    for (let i = 0; i < 3; i++) {
+      const x = sx + 30 + i * 70;
+      ctx.beginPath();
+      ctx.moveTo(x, 70);
+      ctx.lineTo(x, 250);
+      ctx.stroke();
+      ctx.strokeRect(x - 18, 140, 36, 36);
+    }
+    ctx.fillStyle = '#cfd8dd';
+    ctx.font = 'bold 15px Arial';
+    ctx.fillText('FUEL', sx + 12, 36);
+    ctx.fillStyle = '#33e05a';
+    ctx.fillText('14 200 KG', sx + 12, h - 40);
+  });
+}
+
+function checklistTexture() {
+  return canvasTex(640, 420, (ctx, w, h) => {
+    ctx.fillStyle = '#0a0f14';
+    ctx.fillRect(0, 0, w, h);
+    const half = w / 2;
+    const header = (x, title, tabs) => {
+      ctx.fillStyle = '#dfe6ea';
+      ctx.font = 'bold 16px Arial';
+      ctx.textAlign = 'center';
+      ctx.fillText(title, x + half / 2, 22);
+      tabs.forEach((t, i) => {
+        ctx.strokeStyle = i === 0 ? '#33e05a' : '#7f8c95';
+        ctx.lineWidth = 2;
+        ctx.strokeRect(x + 10 + i * 74, 34, 66, 24);
+        ctx.fillStyle = i === 0 ? '#33e05a' : '#cfd8dd';
+        ctx.font = '12px Arial';
+        ctx.fillText(t, x + 43 + i * 74, 51);
+      });
+    };
+    header(0, 'Guidance - Route 1', ['Lateral', 'Vertical', 'Perf', 'Plan']);
+    header(half, 'Checklist', ['Normal', 'Abnormal', 'Emerg', 'Reset']);
+    ctx.textAlign = 'left';
+    ctx.font = '13px monospace';
+    for (let i = 0; i < 11; i++) {
+      const y = 86 + i * 28;
+      ctx.fillStyle = i === 3 ? '#3fd0ff' : '#dfe6ea';
+      ctx.fillText(`WPT0${i + 1}  15.1  210  8000  1450.5`, 12, y);
+      ctx.strokeStyle = '#2a333a';
+      ctx.beginPath();
+      ctx.moveTo(8, y + 8);
+      ctx.lineTo(half - 8, y + 8);
+      ctx.stroke();
+      const items = ['Oxygen', 'Passenger Signs', 'Flight Instruments', 'QNH', 'Autobrake', 'Parking Brake', 'Fuel Control', 'Flight Mgmt Computer', 'Take Off Thrust', 'Ref Speeds', 'Seat Belts'];
+      ctx.fillStyle = i < 3 ? '#33e05a' : '#dfe6ea';
+      ctx.fillText(items[i], half + 12, y);
+      ctx.fillText(i < 3 ? 'Checked' : 'Set', half + 220, y);
+    }
+    ctx.strokeStyle = '#4b5660';
+    ctx.beginPath();
+    ctx.moveTo(half, 30);
+    ctx.lineTo(half, h - 10);
+    ctx.stroke();
+  });
+}
+
+function mkbTexture() {
+  // multifunction keyboard: function keys, numeric and A–Z pads, trackball
+  return canvasTex(200, 360, (ctx, w, h) => {
+    ctx.fillStyle = '#26282b';
+    ctx.fillRect(0, 0, w, h);
+    const key = (x, y, kw, kh) => {
+      ctx.fillStyle = '#121416';
+      ctx.fillRect(x, y, kw, kh);
+      ctx.fillStyle = '#d9dee1';
+      ctx.fillRect(x + kw * 0.3, y + kh * 0.45, kw * 0.4, 2);
+    };
+    for (let r = 0; r < 2; r++) for (let c = 0; c < 4; c++) key(16 + c * 44, 12 + r * 26, 36, 20);
+    for (let r = 0; r < 4; r++) for (let c = 0; c < 3; c++) key(30 + c * 46, 72 + r * 26, 36, 20);
+    for (let r = 0; r < 5; r++) for (let c = 0; c < 6; c++) key(10 + c * 30, 182 + r * 22, 24, 17);
+    ctx.fillStyle = '#0c0d0e';
+    ctx.beginPath();
+    ctx.ellipse(w / 2, h - 30, 46, 22, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = '#8c959b';
+    ctx.lineWidth = 2;
+    ctx.stroke();
+  });
+}
+
+function radioPanelTexture(title) {
+  return canvasTex(256, 160, (ctx, w, h) => {
+    ctx.fillStyle = '#26292c';
+    ctx.fillRect(0, 0, w, h);
+    ctx.fillStyle = '#081016';
+    ctx.fillRect(38, 22, 180, 96);
+    ctx.strokeStyle = '#6f7a82';
+    ctx.strokeRect(38, 22, 180, 96);
+    ctx.fillStyle = '#3fd0ff';
+    ctx.font = 'bold 18px monospace';
+    ctx.fillText(title, 48, 46);
+    ctx.fillStyle = '#33e05a';
+    ctx.fillText('124.875', 48, 72);
+    ctx.fillStyle = '#dfe6ea';
+    ctx.fillText('118.050', 136, 72);
+    ctx.fillStyle = '#ffb020';
+    ctx.font = '14px monospace';
+    ctx.fillText('ATC 1200  TCAS STBY', 48, 104);
+    ctx.fillStyle = '#c9cfd3';
+    for (let i = 0; i < 5; i++) {
+      ctx.fillRect(10, 20 + i * 22, 16, 10);
+      ctx.fillRect(w - 26, 20 + i * 22, 16, 10);
+    }
+  });
+}
+
+function aftPedestalTexture() {
+  return canvasTex(256, 360, (ctx, w, h) => {
+    ctx.fillStyle = '#25282b';
+    ctx.fillRect(0, 0, w, h);
+    ctx.strokeStyle = '#4c545a';
+    ctx.lineWidth = 2;
+    for (const [x, y, ww, hh] of [
+      [6, 6, 118, 160],
+      [132, 6, 118, 160],
+      [6, 174, 118, 180],
+      [132, 174, 118, 180],
+    ]) {
+      ctx.strokeRect(x, y, ww, hh);
+      for (let r = 0; r < 3; r++) {
+        for (let c = 0; c < 3; c++) {
+          const cx = x + 22 + c * 37;
+          const cy = y + 30 + r * 46;
+          ctx.fillStyle = '#c9ced2';
+          ctx.beginPath();
+          ctx.arc(cx, cy, 8, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.fillStyle = '#121416';
+          ctx.fillRect(cx - 3, cy - 14, 6, 10);
+        }
+      }
+    }
+    ctx.fillStyle = '#e8ecee';
+    ctx.font = 'bold 13px Arial';
+    ctx.fillText('PARKING', 14, 300);
+    ctx.fillText('BRAKE', 14, 316);
+    ctx.fillText('COCKPIT DOOR', 14, 344);
+    ctx.fillText('RAM AIR TURBINE', 136, 190);
+    ctx.fillText('TRANSPONDER', 136, 300);
+  });
+}
+
 // Panel faces drawn as switch grids / control heads.
 function overheadTexture() {
   // dark-grey overhead with white-legend switches, a few lit annunciators
@@ -823,6 +1103,18 @@ function rbox(parent, mat, [w, h, d], [x, y, z], rotZ = 0, r = 0.03) {
   return m;
 }
 
+// A texture lying flat on a horizontal surface, readable from the seats:
+// width runs across the cockpit (Z), height runs forward (+X).
+function flatPlane(parent, tex, wz, dx, pos) {
+  const geo = new THREE.PlaneGeometry(wz, dx);
+  geo.rotateX(-Math.PI / 2);
+  geo.rotateY(-Math.PI / 2);
+  const m = mesh(geo, new THREE.MeshBasicMaterial({ map: tex, toneMapped: false }));
+  m.position.copy(pos);
+  parent.add(m);
+  return m;
+}
+
 function texPlane(parent, tex, w, h, pos, look) {
   const m = mesh(new THREE.PlaneGeometry(w, h), new THREE.MeshBasicMaterial({ map: tex, toneMapped: false }));
   m.position.copy(pos);
@@ -912,14 +1204,13 @@ export function buildFlightDeck(I, sideZ) {
       [16.0, 0.42],
       [16.48, 0.34],
     ]) {
-      texPlane(
+      flatPlane(
         g,
         keypadTexture({ w: 256, h: 128, rows: 2, cols: 5, bg: '#2b3035' }),
         zo - zi - 0.1,
         len,
-        new THREE.Vector3(cx, top + 0.003, s * ((zi + zo) / 2)),
-        new THREE.Vector3(cx, top + 1, s * ((zi + zo) / 2))
-      ).rotateZ(Math.PI / 2);
+        new THREE.Vector3(cx, top + 0.003, s * ((zi + zo) / 2))
+      );
     }
     // side-stick on the forward end
     const sx = 16.82;
@@ -970,7 +1261,12 @@ export function buildFlightDeck(I, sideZ) {
     faceCenter.clone().addScaledVector(up, v).addScaledVector(normal, out).add(new THREE.Vector3(0, 0, z));
   const dispW = 0.4;
   const dispH = 0.265;
-  const tex = { pfd: pfdTexture(), nd: ndTexture(), eicas: eicasTexture(), sys: systemsTexture() };
+  const tex = {
+    pfd: pfdTexture(),
+    outer: outerDisplayTexture(),
+    inner: innerDisplayTexture(),
+    sys: checklistTexture(),
+  };
   const screens = [];
   const addScreen = (kind, pos, nrm, w = dispW, h = dispH) => {
     const frame = mesh(new THREE.PlaneGeometry(w + 0.03, h + 0.03), I.black);
@@ -987,10 +1283,10 @@ export function buildFlightDeck(I, sideZ) {
   };
   const rowV = 0.14;
   for (const [kind, z] of [
-    ['pfd', -0.92],
-    ['eicas', -0.5],
-    ['nd', 0.5],
-    ['pfd', 0.92],
+    ['outer', -0.92],
+    ['inner', -0.5],
+    ['inner', 0.5],
+    ['outer', 0.92],
   ]) {
     addScreen(kind, onPanel(rowV, z), normal);
   }
@@ -1011,34 +1307,47 @@ export function buildFlightDeck(I, sideZ) {
     g.add(c);
   }
 
+  // fold-out tables stowed in the knee panel under each pilot's displays
+  for (const s of [1, -1]) {
+    const tpos = onPanel(-0.22, s * 0.7, 0.03);
+    rbox(g, I.consoleLight, [0.05, 0.07, 0.6], tpos.toArray(), -tilt, 0.02);
+  }
+  // standby compass hanging from the windshield centre post
+  {
+    const cx = 17.72;
+    const cy = 4.98;
+    rbox(g, I.consoleLight, [0.06, 0.2, 0.07], [cx, cy + 0.06, 0], 0, 0.02);
+    rbox(g, I.black, [0.08, 0.11, 0.1], [cx - 0.01, cy - 0.04, 0], 0, 0.02);
+    const dial = mesh(new THREE.CircleGeometry(0.035, 24), new THREE.MeshBasicMaterial({ color: 0xe9ecef, toneMapped: false }));
+    dial.position.set(cx - 0.052, cy - 0.04, 0);
+    dial.rotation.y = -Math.PI / 2;
+    g.add(dial);
+  }
+
   // ---- lower centre display on the pedestal nose, keypads either side ----
   const lowerTilt = 0.5;
   const lowerNormal = new THREE.Vector3(-Math.cos(lowerTilt), Math.sin(lowerTilt), 0);
   const lowerPos = new THREE.Vector3(17.18, F + 0.6, 0);
-  rbox(g, I.panel, [0.36, 0.07, 0.72], [17.2, F + 0.57, 0], -(Math.PI / 2 - lowerTilt), 0.02);
+  // keyboard housing: display flanked by two multifunction keyboards with
+  // trackballs, a little wider than the pedestal
+  rbox(g, I.pedestal, [0.42, 0.07, 0.94], [17.2, F + 0.57, 0], -(Math.PI / 2 - lowerTilt), 0.025);
   addScreen('sys', lowerPos.clone().addScaledVector(lowerNormal, 0.04), lowerNormal).name = 'display-lower-centre';
-  const padTex = keypadTexture({ w: 192, h: 256, rows: 6, cols: 4, bg: '#2b3035' });
+  const mkb = mkbTexture();
   for (const s of [1, -1]) {
-    texPlane(
-      g,
-      padTex,
-      0.12,
-      0.17,
-      lowerPos.clone().addScaledVector(lowerNormal, 0.042).add(new THREE.Vector3(0, 0, s * 0.28)),
-      lowerPos.clone().addScaledVector(lowerNormal, 1).add(new THREE.Vector3(0, 0, s * 0.28))
-    );
+    const c = lowerPos.clone().addScaledVector(lowerNormal, 0.041).add(new THREE.Vector3(0, 0, s * 0.33));
+    texPlane(g, mkb, 0.17, 0.3, c, c.clone().add(lowerNormal));
   }
 
   // ---- glareshield: FCP centre, EFIS panels, master warning/caution ------
   const gsY = panelY1 + 0.025;
-  rbox(g, I.panel, [0.46, 0.08, 2.1], [panelX + 0.08, gsY + 0.025, 0], 0, 0.035);
+  rbox(g, I.coaming, [0.46, 0.08, 2.1], [panelX + 0.08, gsY + 0.025, 0], 0, 0.035);
   const fcpFace = new THREE.Vector3(panelX - 0.165, gsY, 0);
-  rbox(g, I.panelLight, [0.05, 0.12, 0.8], [panelX - 0.13, gsY, 0], 0, 0.015);
+  rbox(g, I.black, [0.05, 0.12, 0.8], [panelX - 0.13, gsY, 0], 0, 0.015);
   texPlane(g, fcpTexture(), 0.76, 0.1, fcpFace, fcpFace.clone().add(new THREE.Vector3(-1, 0, 0)));
   const efisTex = keypadTexture({ w: 320, h: 96, rows: 2, cols: 7, bg: '#2c3135' });
   for (const s of [1, -1]) {
     const pz = s * 0.63;
-    rbox(g, I.panelLight, [0.05, 0.11, 0.38], [panelX - 0.13, gsY, pz], 0, 0.015);
+    rbox(g, I.black, [0.05, 0.11, 0.38], [panelX - 0.13, gsY, pz], 0, 0.015);
     const f = new THREE.Vector3(panelX - 0.165, gsY, pz);
     texPlane(g, efisTex, 0.34, 0.09, f, f.clone().add(new THREE.Vector3(-1, 0, 0)));
     box(g, I.warning, [0.02, 0.038, 0.07], [panelX - 0.16, gsY + 0.02, s * 0.93]);
@@ -1096,45 +1405,50 @@ export function buildFlightDeck(I, sideZ) {
     anchors.overhead = facePos.clone().addScaledVector(n, 0.08);
   }
 
-  // ---- centre pedestal -----------------------------------------------------
+  // ---- centre pedestal: dark panels, white-gripped thrust levers ----------
   {
-    const x0 = 15.82;
-    const x1 = 17.05;
+    const x0 = 15.8;
+    const x1 = 17.02;
     const top = F + 0.7;
-    rbox(g, I.consoleLight, [x1 - x0, top - F, 0.48], [(x0 + x1) / 2, (top + F) / 2, 0], 0, 0.03);
-    // keypads and radio heads (aft) laid on the top
-    const heads = [
-      [15.98, 'MKB'],
-      [16.28, '118.350'],
-    ];
-    for (const [cx, head] of heads) {
-      texPlane(
-        g,
-        keypadTexture({ w: 256, h: 220, head, rows: 3, cols: 6 }),
-        0.4,
-        0.27,
-        new THREE.Vector3(cx, top + 0.004, 0),
-        new THREE.Vector3(cx, top + 1, 0)
-      ).rotateZ(Math.PI / 2);
+    const halfW = 0.29;
+    rbox(g, I.pedestal, [x1 - x0, top - F, halfW * 2], [(x0 + x1) / 2, (top + F) / 2, 0], 0, 0.03);
+    const flat = (tex, w, d, x, z) => flatPlane(g, tex, w, d, new THREE.Vector3(x, top + 0.004, z));
+    // aft pedestal: parking brake, cockpit door, RAT, transponder
+    flat(aftPedestalTexture(), 0.54, 0.5, 16.08, 0);
+    rbox(g, I.black, [0.05, 0.03, 0.16], [15.95, top + 0.03, -0.16], 0, 0.012).name = 'parking-brake';
+    rbox(g, I.cutoff, [0.06, 0.03, 0.06], [16.12, top + 0.02, 0.12], 0, 0.01).name = 'rat-guard';
+    // forward pedestal: radio panels either side of the throttle quadrant
+    for (const sz of [1, -1]) {
+      flat(radioPanelTexture(sz < 0 ? 'COM 1' : 'NAV / HF'), 0.2, 0.13, 16.68, sz * 0.18);
+      // cursor-control device palm rests at the forward corners
+      const ccd = mesh(new THREE.SphereGeometry(1, 24, 14, 0, Math.PI * 2, 0, Math.PI / 2), I.black);
+      ccd.scale.set(0.075, 0.05, 0.065);
+      ccd.position.set(16.9, top, sz * 0.19);
+      g.add(ccd);
     }
-    // throttle quadrant: two big black thrust levers just behind the display
-    rbox(g, I.consoleLight, [0.36, 0.06, 0.3], [16.74, top + 0.03, 0], 0, 0.02);
-    box(g, I.black, [0.24, 0.005, 0.02], [16.72, top + 0.062, -0.065]);
-    box(g, I.black, [0.24, 0.005, 0.02], [16.72, top + 0.062, 0.065]);
-    for (const z of [-0.065, 0.065]) {
-      const lever = box(g, I.metal, [0.03, 0.18, 0.025], [16.7, top + 0.13, z], 0.3);
+    // throttle quadrant: slotted gate, two levers with white roller grips
+    rbox(g, I.black, [0.32, 0.02, 0.15], [16.66, top + 0.01, 0], 0, 0.006);
+    const gripGeo = new THREE.CylinderGeometry(0.036, 0.036, 0.085, 20);
+    gripGeo.rotateX(Math.PI / 2);
+    for (const z of [-0.045, 0.045]) {
+      const lever = box(g, I.metal, [0.025, 0.2, 0.02], [16.7, top + 0.1, z], 0.28);
       lever.name = 'thrust-lever';
-      rbox(g, I.black, [0.065, 0.045, 0.1], [16.67, top + 0.22, z], 0.3, 0.018);
+      const grip = mesh(gripGeo, I.leverWhite);
+      grip.position.set(16.67, top + 0.205, z);
+      g.add(grip);
+      // engine fuel cutoff switches (red) behind the levers
+      rbox(g, I.cutoff, [0.05, 0.05, 0.05], [16.47, top + 0.03, z * 1.4], 0, 0.012);
     }
-    // speedbrake (left) and flap lever (right)
-    box(g, I.metal, [0.02, 0.13, 0.02], [16.55, top + 0.08, 0.19], 0.2);
-    rbox(g, I.black, [0.07, 0.035, 0.07], [16.53, top + 0.15, 0.19], 0, 0.012);
-    box(g, I.metal, [0.02, 0.13, 0.02], [16.55, top + 0.08, -0.19], 0.2);
-    rbox(g, I.seatCream, [0.06, 0.05, 0.08], [16.53, top + 0.15, -0.19], 0, 0.012);
-    // parking brake, door lock, RAT guard (aft)
-    rbox(g, I.black, [0.06, 0.05, 0.08], [15.88, top + 0.03, -0.15], 0, 0.01);
-    box(g, I.warning, [0.04, 0.02, 0.05], [15.88, top + 0.012, 0.15]);
-    anchors.pedestal = new THREE.Vector3(16.6, top + 0.28, 0);
+    // speedbrake (captain side) and flaps/slats lever (first officer side)
+    box(g, I.metal, [0.018, 0.1, 0.018], [16.5, top + 0.06, -0.2], 0.2);
+    rbox(g, I.leverWhite, [0.05, 0.045, 0.07], [16.49, top + 0.12, -0.2], 0, 0.015).name = 'speedbrake-lever';
+    box(g, I.metal, [0.018, 0.1, 0.018], [16.5, top + 0.06, 0.2], 0.2);
+    const flapKnob = mesh(new THREE.SphereGeometry(0.05, 18, 12), I.leverWhite);
+    flapKnob.scale.set(1, 0.8, 1.1);
+    flapKnob.position.set(16.49, top + 0.13, 0.2);
+    flapKnob.name = 'flap-lever';
+    g.add(flapKnob);
+    anchors.pedestal = new THREE.Vector3(16.62, top + 0.3, 0);
   }
 
   // ---- observer seat folded on the bulkhead --------------------------------
