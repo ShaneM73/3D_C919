@@ -138,7 +138,9 @@ function sideText(ctx, side, text, x, frac, sizeM, opts = {}) {
   const px = sizeM * PX_PER_M;
   ctx.save();
   ctx.translate(X, Y);
-  if (side < 0) ctx.scale(1, -1);
+  // The starboard half of the texture is flipped in both U and V relative to a
+  // viewer standing on that side, so mirror both axes to keep lettering legible.
+  if (side < 0) ctx.scale(-1, -1);
   ctx.globalAlpha *= alpha;
   ctx.font = `${style} ${weight} ${px}px ${family}`;
   ctx.textAlign = align;
@@ -326,13 +328,13 @@ function drawEasternLivery(ctx) {
     );
 
     // Bilingual airline titles, red over blue
-    sideText(ctx, s, '中國東方航空', 11.35, 0.338, 0.68, {
+    sideText(ctx, s, '中國東方航空', 11.35, 0.29, 0.58, {
       fill: '#cf2034',
       weight: 700,
       family: FONT_CN,
       letterSpacing: 0.07,
     });
-    sideText(ctx, s, 'CHINA EASTERN', 11.35, 0.418, 0.435, {
+    sideText(ctx, s, 'CHINA EASTERN', 11.35, 0.386, 0.34, {
       fill: '#1b4b94',
       weight: 700,
       letterSpacing: 0.105,
@@ -762,33 +764,30 @@ function drawCockpit(ctx, id) {
     brocade: { stroke: 'rgba(238,208,158,0.8)', dim: 'rgba(4,13,22,0.94)' },
   }[id];
 
+  // C919 uses four large single-curvature panes, not the six-piece layout of
+  // most narrowbodies: one broad windshield plus one side window per pilot.
+  // The two windshields stop a few pixels from the crown seam, leaving only
+  // the narrow centre post seen on the real aircraft.
   const panes = [
     {
       pts: [
-        [17.65, 0.058],
-        [18.42, 0.046],
-        [18.12, 0.225],
-        [17.4, 0.205],
+        [17.63, 0.006],
+        [18.44, 0.004],
+        [18.16, 0.245],
+        [17.4, 0.225],
       ],
-      r: 16,
+      r: 20,
     },
     {
       pts: [
-        [16.8, 0.277],
-        [17.57, 0.226],
-        [17.55, 0.38],
-        [16.8, 0.405],
+        [17.58, 0.24],
+        [17.02, 0.265],
+        [16.12, 0.298],
+        [16.12, 0.402],
+        [16.82, 0.403],
+        [17.58, 0.37],
       ],
-      r: 17,
-    },
-    {
-      pts: [
-        [16.1, 0.305],
-        [16.7, 0.278],
-        [16.7, 0.403],
-        [16.1, 0.405],
-      ],
-      r: 13,
+      r: 21,
     },
   ];
 

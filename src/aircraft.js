@@ -120,9 +120,9 @@ function fuselageAt(x) {
 
   if (x > NOSE_X0) {
     const u = clamp((x - NOSE_X0) / NOSE_LEN);
-    // A longer, sharper radome than a hemisphere: flat blend at the cabin join
-    // and a finely rounded tip (super-ellipse profile).
-    const f = Math.pow(Math.max(0, 1 - Math.pow(u, 1.58)), 0.73);
+    // C919's nose stays full well into the flight deck before turning into a
+    // blunt radome — an ellipse-like taper rather than a sharp ogive.
+    const f = Math.sqrt(Math.max(0, 1 - Math.pow(u, 2.25)));
     ry *= f;
     rz *= f;
     cy -= 0.44 * Math.pow(u, 1.75);
@@ -144,6 +144,12 @@ export function fuselageTopAt(x) {
 function fuselageBottomAt(x) {
   const p = fuselageAt(x);
   return p.cy - p.ry;
+}
+
+function fuselageSideZAt(x, y) {
+  const p = fuselageAt(x);
+  const t = (y - p.cy) / p.ry;
+  return p.rz * Math.sqrt(Math.max(0, 1 - t * t));
 }
 
 function buildFuselageGeometry(xStart = BODY_TAIL_X, xEnd = L2, N = 64) {
@@ -1205,11 +1211,12 @@ function buildFuselageDetails(root, m) {
   const probes = new THREE.Group();
   probes.name = 'nose-probes';
   for (const side of [1, -1]) {
-    const p1 = new THREE.Vector3(17.27, 3.56, side * 1.48);
-    const p2 = p1.clone().add(new THREE.Vector3(0.26, 0, 0));
+    // Seat the probes just proud of the revised, fuller nose skin.
+    const p1 = new THREE.Vector3(17.27, 3.56, side * (fuselageSideZAt(17.27, 3.56) - 0.015));
+    const p2 = new THREE.Vector3(17.53, 3.56, side * (fuselageSideZAt(17.53, 3.56) - 0.015));
     probes.add(rodBetween(p1, p2, 0.018, m.chrome, 8));
-    const p3 = new THREE.Vector3(16.55, 4.0, side * 1.9);
-    const p4 = p3.clone().add(new THREE.Vector3(-0.17, 0.02, 0));
+    const p3 = new THREE.Vector3(16.55, 4.0, side * (fuselageSideZAt(16.55, 4.0) - 0.012));
+    const p4 = new THREE.Vector3(16.38, 4.02, side * (fuselageSideZAt(16.38, 4.02) - 0.012));
     probes.add(rodBetween(p4, p3, 0.028, m.antenna, 6));
   }
   return probes;
