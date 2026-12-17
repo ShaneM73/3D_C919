@@ -1220,13 +1220,34 @@ const CONTROL_CHECK = [
   [22.2, {}],
 ];
 
+function renderControlsCard() {
+  byId('featureKicker').textContent = 'FLIGHT CONTROLS · 飞行操纵';
+  byId('featureNum').textContent = 'FBW';
+  byId('featureTotal').textContent = '电传';
+  byId('featureTitle').textContent = 'Fly-by-wire control surfaces';
+  byId('featureZh').textContent = '电传飞控操纵面';
+  byId('featureBody').textContent =
+    'Each wing carries two Fowler flaps, five slats, five spoiler panels and an aileron; the tail has two elevators and the rudder. Move the flap lever, speedbrake, stick and rudder in the dock below, or run the control check. In flight the aircraft answers the surfaces.';
+  byId('featureFacts').innerHTML = ['W A S D · stick', '[ ] flaps · B brake', 'K · control check']
+    .map((f) => `<li>${f}</li>`)
+    .join('');
+  pulseFeatureCard();
+}
+
 function setControlsOpen(open, { focus = true } = {}) {
+  const outside = state.inspect !== 'interior' && !state.engineLabOpen;
   state.controlsOpen = Boolean(open);
-  if (state.controlsOpen && focus && state.inspect !== 'interior' && !state.engineLabOpen) {
-    setActivePreset(null);
-    flyCamera(CONTROLS_VIEW.pos, CONTROLS_VIEW.target, 1.3, 1);
+  if (state.controlsOpen && outside) {
+    renderControlsCard();
+    if (focus) {
+      setActivePreset(null);
+      flyCamera(CONTROLS_VIEW.pos, CONTROLS_VIEW.target, 1.3, 1);
+    }
   }
-  if (!state.controlsOpen) stopControlCheck();
+  if (!state.controlsOpen) {
+    stopControlCheck();
+    if (outside) renderFeature(state.featureId || 'leap');
+  }
   syncControlsUI();
 }
 
@@ -1323,7 +1344,7 @@ function updateFlightControls(dt) {
   const knob = byId('stickPad')?.firstElementChild;
   if (knob) knob.style.transform = `translate(${(roll * 16).toFixed(1)}px, ${(pitch * 16).toFixed(1)}px)`;
   const rud = byId('rudderInput');
-  if (rud && (demo || heldKeys.has(',') || heldKeys.has('.'))) rud.value = String(Math.round(yaw * 100));
+  if (rud && document.activeElement !== rud) rud.value = String(Math.round(yaw * 100));
 
   // in the air the aircraft answers the surfaces: bank, pitch and yaw follow
   const k = 1 - Math.exp(-dt * 1.7);
@@ -2336,7 +2357,7 @@ window.__C919__ = {
           ),
         }
       : null,
-  debug: () => ({ renderer, scene, camera, controls, aircraft, engineLab, floorGroup, cloudGroup, sunSprite }),
+  debug: () => ({ Box3: THREE.Box3, renderer, scene, camera, controls, aircraft, engineLab, floorGroup, cloudGroup, sunSprite }),
 };
 
 boot();

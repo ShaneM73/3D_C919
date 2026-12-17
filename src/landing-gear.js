@@ -498,8 +498,10 @@ export function createLandingGear(m, { fairingPoint, fairingAngleAt }) {
     // the aft nose doors are linked to the leg: open whenever it is not stowed
     noseBay.set(doors, 1 - ease(ramp(travel, 0.55, 0.96)));
     for (const bay of mainBays) bay.set(doors);
-    return { travel, doors };
+    api.phase = { travel, doors };
+    return api.phase;
   }
 
-  return { nose, mains, legs, noseBay, mainBays, set };
+  const api = { nose, mains, legs, noseBay, mainBays, set, phase: { travel: 0, doors: 0 } };
+  return api;
 }

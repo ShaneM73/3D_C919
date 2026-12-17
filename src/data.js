@@ -90,8 +90,9 @@ export const CAMERA_PRESETS = [
     zh: '起落架',
     key: '6',
     icon: 'low',
-    pos: [34, 4.7, 27.5],
-    target: [4.2, 3.4, 0],
+    // low and nearly head-on: nose leg in front, both main legs between the nacelles
+    pos: [37, 3.0, 5.2],
+    target: [4, 1.9, 0],
   },
   {
     // not an outside camera: jumps into the captain's seat (interior mode)

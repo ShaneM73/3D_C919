@@ -50,7 +50,14 @@ The modular entry point is [index.html](index.html), which loads `dist/c919.js` 
   procedural cloudscape and broadens the orbit range.
 - **Operate the systems** — retract/deploy the landing gear on the ground, start/stop the engines,
   enable auto-orbit, or reset the whole experience.
-- **Six camera presets** — Overview, Profile, Planform, Flight deck, Empennage and Gear view.
+- **Fly the control surfaces** — a Flight controls dock with the flap lever (0 / 1 / 2 / 3 / FULL), the
+  speedbrake, a stick pad and the rudder. Fowler flaps run aft and rotate, slats extend, spoilers rise,
+  ailerons, elevators and rudder follow the stick. A one-click control check runs the whole sequence, and
+  in flight the aircraft banks, pitches and yaws in answer.
+- **Watch the landing gear work** — bay doors open, the legs swing on their trunnions with folding braces,
+  stroking actuators and scissoring torque links, the wheels stow in the belly and the doors close again.
+- **Seven camera presets** — Overview, Profile, Planform, Flight deck, Empennage, Gear view and a
+  Pilot view from the captain's seat.
 - **Technical inspection bay** — five one-click modes in the Studio: **Exterior**, **X-Ray**, **Exploded**,
   **Cutaway**, and the dedicated **Engine Lab**.
 - **X-Ray** — a Fresnel hologram shader turns the skin into translucent cyan glass, exposing cabin frames,
@@ -59,14 +66,15 @@ The modular entry point is [index.html](index.html), which loads `dist/c919.js` 
 - **Exploded view** — radome, tail cone, empennage, port/starboard wings, two LEAP-1C engines, wing-body
   fairing and landing gear fly apart while the centre fuselage becomes an exposed cabin and structure.
   Tracked callout labels name each piece.
-- **Cutaway** — a clipping plane opens the near-port fuselage, showing the cabin, cockpit, bins, cargo holds
+- **Cutaway** — a clipping plane opens the near side of the fuselage, showing the cabin, cockpit, bins, cargo holds
   and structural ribs in place; the outer skin closes again when you exit.
 - **LEAP-1C Engine Lab** — a dedicated seven-module teardown (Fan & spinner, Booster, HP compressor,
   annular Combustor, HP turbine, LP turbine, Exhaust & bypass duct) with rotating spools, pulsing combustion
   glow, animated bypass/core airflow particles, clickable module tags, a story card per module, and
   Explode / Pause-Play / Airflow controls. Press `Space` to pause, `Esc` to exit.
 - **Interior · cabin & flight deck** — lifts the crown off the cabin to show the seat map, and lets you
-  sit in the flight deck. Eleven zones (five cabin, six flight deck) each have a camera, a tag and a story card.
+  sit in the flight deck. Twelve zones (five cabin, seven flight deck) each have a camera, a tag and a story
+  card. The Pilot view puts you at the captain's eye point; switch to `In flight` and the sky is outside.
   Switch between COMAC's 158 / 164 / 168 / 174-seat layouts; the 164-seat two-class cabin is the one
   China Eastern flies (8 business 2-2 + 156 economy 3-3).
 - **Works responsively** — editorial rail + Studio slide-over on tablets; a compact bottom card, icon dock
@@ -79,9 +87,14 @@ The modular entry point is [index.html](index.html), which loads `dist/c919.js` 
 | --- | --- | --- |
 | Orbit | Drag | — |
 | Zoom / pan | Scroll or pinch / right-drag | — |
-| Camera views | Dock buttons | `1` Overview · `2` Profile · `3` Planform · `4` Flight deck · `5` Empennage · `6` Gear view |
+| Camera views | Dock buttons | `1` Overview · `2` Profile · `3` Planform · `4` Flight deck · `5` Empennage · `6` Gear view · `7` Pilot view |
 | Inspect features | Aircraft pins, dots or ‹ › arrows | Tab to a pin, then Enter |
 | Landing gear (hangar) | Studio switch | `G` |
+| Flight controls dock | Studio switch | — |
+| Stick (roll / pitch) | Drag the stick pad | Hold `A` `D` / `W` `S` |
+| Rudder | Drag the rudder slider | Hold `,` `.` |
+| Flap lever | Dock buttons 0 · 1 · 2 · 3 · FULL | `[` up · `]` down a detent |
+| Speedbrake / control check | Dock buttons | `B` / `K` |
 | Hangar / flight | Studio segmented control | `F` |
 | Auto-orbit | Studio switch | `O` |
 | Reset everything | Reset button or brand | `R` |
@@ -124,6 +137,8 @@ and Z is spanwise.
 | Nacelle | 2.5 m diameter × 5.2 m long, 0.73 m ground clearance |
 | Lower fuselage (belly fairing) clearance | 1.54 m |
 | Main / nose tyres | ≈1.17 m (46 × 17R20 class) / ≈0.76 m; 8.98 m outer main-wheel span |
+| Cabin floor / door sill above ground | 3.46 m |
+| Passenger doors and windows | L1/R1 and L2/R2 doors, two overwing exits per side, 41 windows per side at 0.53 m pitch, stations measured from a side photograph of B-001A |
 | Seating | 158–192 seats, typically 3–3 in economy |
 | Range, STD / ER | 4,075 km / 5,555 km |
 | Powerplant | 2 × CFM LEAP-1C, 31,000 lbf max take-off thrust, 78 in fan |
@@ -176,36 +191,69 @@ exits require. The forward galley and lavatory sit behind the flight-deck door. 
 ahead of the L2/R2 doors and the aft galley sits ahead of the rear pressure bulkhead, which makes three
 lavatories in total. A lining inside the fuselage carries the windows and the door and exit outlines.
 
-**Flight deck.** The four-pane windshield is cut through the lining, so you look out through the real
-pane outlines. Inside:
-- Five 15.4 in displays in a T: a primary flight display outboard and a navigation or engine display
-  inboard for each pilot, plus a systems/checklist display low in the centre.
-- The standby instrument and the gear lever between the inner displays.
-- The glareshield, with the flight control panel, EFIS panels and master warning/caution lights.
-- Head-up display combiners (stowed).
-- The forward and aft overhead panel.
-- The centre pedestal, with thrust, speedbrake and flap levers, radio panels and the parking brake.
-- Side-sticks, steering tillers and EFBs on the side consoles.
-- Rudder pedals and a fold-down observer seat.
+**Flight deck.** Rebuilt from a wide-angle photograph of a delivered aircraft. The windshield and side
+windows were re-measured from a side photograph of B-001A, and the pilots' eye point sits where it does
+on the aircraft: just behind the A-pillars, 1.26 m above the floor, with about 15° of view down over the
+nose. Inside:
 
-Colours and arrangement follow photographs of the delivered aircraft:
-- pale-grey lining and side consoles; cream leather pilot seats with grey sheepskin cushions;
-- a dark taupe main panel with four displays nearly edge to edge: PFD over a compass rose outboard, the
-  weather-radar map beside a systems page inboard, and a small standby display between them;
-- fold-out tables in the knee panel and a standby compass on the windshield centre post;
-- a black glareshield and coaming running forward to the base of the windshields;
-- the fifth display (route and electronic checklist) in a keyboard housing with two multifunction
-  keyboards and trackballs;
-- a dark pedestal:
-  - forward: two thrust levers with white roller grips and red fuel cutoff switches, a white-handled
-    speedbrake (captain's side) and a white flaps/slats knob (first officer's side), radio panels, and
-    black cursor-control palm rests;
-  - aft: parking brake, ram-air turbine and cockpit-door panels;
-- a dark overhead with lit annunciators along its forward rows;
-- EFB tablets on the window frames.
+- Four 15.4 in displays edge to edge under the glareshield — each outer one pairs a primary flight
+  display with an information window, the inner pair show engine/system data and the navigation map —
+  with the standby instrument and the gear lever between them.
+- The fifth display low in the centre, between two multifunction keyboards with trackballs.
+- A lofted glareshield carrying the flight control panel, a display control panel for each pilot and
+  the master warning and caution lights.
+- A pedestal drawn as legended panels: radio tuning panels either side of the thrust levers, the
+  speedbrake lever, engine start selectors and flap lever, audio panels and trim, reversionary panel,
+  third radio, parking brake, cockpit-door and ram-air-turbine switches.
+- An overhead panel in three columns with white flow lines joining square push-buttons, red guarded
+  switches and ivory paddle switches.
+- Tan leather seats under grey sheepskin, beige side consoles with dark tops, side-stick on a ribbed
+  boot, steering tiller, oxygen-mask box, headset, cup holder and an EFB on an arm by each side window.
+- Shrouded rudder-pedal units, ceiling grab handles, a standby compass on the centre post and a folded
+  observer seat.
 
-The HUD combiners are shown stowed. The cockpit camera switches to a wide lens. Display contents, switch
-layouts and furniture sizes are illustrative, not COMAC drawings.
+Knobs, paddles, guards and keys are real instanced geometry standing on the panels; legends and flow
+lines are drawn on. The side-stick and the flap, speedbrake and gear levers move with the controls.
+The seats are shown slid back on their rails, as they are parked for boarding.
+
+![The captain's view in flight](docs/screenshots/pilot-view.png)
+
+Display contents, switch legends and furniture sizes are representative, not COMAC drawings.
+
+## Flight controls and landing gear
+
+![Flaps FULL, speedbrakes out and full right stick](docs/screenshots/flight-controls.png)
+
+The wing, tailplane and fin are lofted in spanwise pieces, with the trailing edge left out wherever
+something moves. Each surface is its own closed solid on a hinge line:
+
+| Surface | Per wing / tail | Motion |
+| --- | --- | --- |
+| Fowler flaps | 2 (split at the trailing-edge kink) | run aft up to half a flap chord, then rotate to 38° |
+| Slats | 5 | slide forward and down, nose-down up to 27° |
+| Spoilers | 5 (inboard one is ground-only) | up to 48° as speedbrakes; outer four also assist roll |
+| Aileron | 1 | ±22°, drooping 5° with full flap |
+| Elevators | 2 | 26° up, 17° down |
+| Rudder | 1 (carries its share of the fin artwork) | ±28° |
+
+The aft half of each flap-track fairing rides on the flap. Flap and slat angles per detent, deflection
+limits and actuator rates are representative values for this class of aircraft.
+
+![Main legs half-way up with the bay doors open](docs/screenshots/landing-gear.png)
+
+The landing gear is a mechanism, not a fade. Each leg is a rigid body on its trunnion and the rest is
+solved from the leg angle every frame:
+
+- the folding side brace (main) and drag brace (nose) are two-bar linkages between a lug on the airframe
+  and a lug on the leg — the knee is the intersection of two circles;
+- the retraction actuator is a cylinder and chrome ram stretched between its two pins;
+- the torque links scissor across the shock strut, which extends 0.22 m when the weight comes off;
+- the sequence is doors open → legs travel → doors close, in about seven seconds.
+
+The twin-wheel main legs swing 74° inboard and lay their wheels flat, one above the other, between the
+keel and the cabin floor; a door on each leg closes the channel under the wing root and a keel-hinged
+door closes the belly. The nose leg swings 88° forward; its two aft doors are linked to the leg and stay
+open while it is down, the two forward doors close again.
 
 ## More screenshots
 
@@ -235,7 +283,13 @@ layouts and furniture sizes are illustrative, not COMAC drawings.
   livery, plus floor/pad, cloud, sun and glow textures.
 - **Interior model:** 15 fuselage frames and 12 stringers, a 26-row six-abreast seat layout built from
   instanced meshes, overhead bins, cargo ULDs, a five-display flight deck, and wing spars/ribs tucked
-  beneath the skin. A second, complete 18-blade fan + compressor/combustor/turbine stack lives inside each
+  beneath the skin. Flight-deck panels are canvas artwork with instanced knobs, paddles, guards and keys.
+- **Shared fuselage loft:** one module gives the section at any station, so the skin, the lining, the
+  painted doors and windows, the cockpit window frames and the gear doors all agree.
+- **Control surfaces:** a slab lofter cuts any chord range out of an aerofoil over any span, with crisp
+  cut faces and a rounded nose; hinge helpers rotate about arbitrary (swept, dihedral) hinge lines.
+- **Landing gear:** two-bar linkage solver, pin-to-pin actuators and a door sequencer driven by one
+  0–1 gear position. A second, complete 18-blade fan + compressor/combustor/turbine stack lives inside each
   nacelle.
 - **Inspection rendering:** a custom additive Fresnel `ShaderMaterial` for X-ray shells; local clipping
   planes + double-sided skin for the cutaway; eased world-space offsets for exploded assemblies; projected
@@ -262,10 +316,15 @@ index.html                 modular page shell (loads dist/)
 C919-3D-Study.html         single-file offline build
 src/
   main.js                  scene, environment, camera, hotspots, state & event wiring
-  aircraft.js              procedural airframe, materials, engine, gear, lights
+  aircraft.js              procedural airframe, materials, engine, lights, control and gear logic
+  fuselage.js              fuselage loft shared by geometry and artwork
+  control-surfaces.js      slab lofter and hinge helpers for flaps, slats, spoilers, ailerons, tail
+  landing-gear.js          legs, linkages, actuators, bay doors and the retraction sequence
   engine-lab.js            standalone LEAP-1C Engine Lab mechanism & airflow
   textures.js              livery artwork, canvas maps, floor/sky textures
-  interior.js              cabin layouts, galleys/lavs, bulkheads and the flight deck
+  interior.js              cabin layouts, galleys/lavs and bulkheads
+  flight-deck.js           cockpit furniture, panels, seats, lighting and levers
+  deck-art.js              cockpit surface textures, display art and the panel/part builders
   data.js                  reference specs, hotspots, liveries, cabin layouts, interior zones, copy
   styles.css               responsive UI, panels, hotspots, loader, About dialog
 tools/
@@ -289,7 +348,10 @@ exploded / cutaway transitions and material restoration, Engine Lab module selec
 collapse, interior cabin layouts and flight deck, pin/card navigation, flight mode and gear sequencing, system switches, orbit drag, wheel zoom,
 keyboard shortcuts, About dialog, tablet Studio slide-over, phone layout, reset, and the offline `file://`
 build with zero external requests, plus the interior view (layout switching and seat counts, crown clipping,
-flight-deck camera and lens, zone tags, exit). The final run passed **102 checks** with no console errors.
+flight-deck camera and lens, the pilot's eye point, flying from the cockpit, zone tags, exit), the flight
+controls (dock, flap travel, slats, spoilers, opposite ailerons, elevators, rudder, control check, keys) and
+the gear mechanism (door sequence, leg rotation, stowed-wheel envelope). The final run passed **117 checks**
+with no console errors.
 
 ```powershell
 # terminal 1
