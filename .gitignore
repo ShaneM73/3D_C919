@@ -1,0 +1,15 @@
+# Installed / build caches
+node_modules/
+.pnpm-store/
+
+# Local verification and temp files
+.tmp/
+.verify-chrome/
+.repo-remote/
+*.log
+
+# OS / editor metadata
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/

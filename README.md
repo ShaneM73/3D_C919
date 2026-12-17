@@ -1,0 +1,242 @@
+# C919 — Interactive Airframe Study
+
+**Live interactive site:** <https://shanem73.github.io/3D_C919/> · **Repository:** <https://github.com/ShaneM73/3D_C919>
+
+A real-time, browser-based 3D portrait of the **COMAC C919** narrowbody airliner: a fully procedural
+Three.js model with a three-livery studio, six design stories, six camera views, a hangar-to-flight
+environment change, and a technical inspection bay. No pre-baked mesh, no remote assets, no network
+connection required.
+
+![C919 Interactive Airframe Study — hangar overview](docs/screenshots/hero.png)
+
+## Open it
+
+### Option 1 — just open the viewer (recommended)
+
+Open **[C919-3D-Study.html](C919-3D-Study.html)** in a current desktop or mobile browser.
+It is one self-contained file (CSS, JavaScript, procedural artwork and fonts fallbacks all inlined),
+so it works straight from disk with no server, install or internet connection.
+
+On Windows, double-click **[Open-C919.cmd](Open-C919.cmd)** to launch that file in a real Chrome/Edge
+window. **Do not judge the app from a file-card or editor preview pane** — many such previewers render
+HTML as a static document and disable JavaScript and WebGL. If you see a non-interactive page there,
+open the file in Chrome or Edge instead (or use the local preview URL below).
+
+### Option 2 — run the local preview
+
+With Node.js 22+ and pnpm:
+
+```powershell
+pnpm install
+pnpm build       # bundles src/ -> dist/, then refreshes C919-3D-Study.html
+pnpm serve       # http://127.0.0.1:4173/
+```
+
+`node tools/serve.mjs` does the same as `pnpm serve` if pnpm is not on your PATH.
+The modular entry point is [index.html](index.html), which loads `dist/c919.js` and `dist/c919.css`.
+
+## What you can do
+
+- **Orbit a procedural C919** — drag to rotate, scroll/pinch to zoom, right-drag to pan. Zoom-to-cursor
+  and damped controls keep close inspection fluid.
+- **Explore six design stories** — numbered hotspots on the aircraft (or the arrows/dots on the feature
+  card) focus the LEAP-1C engine, blended winglet, quiet-dark flight deck, landing gear, six-abreast cabin
+  and supercritical wing.
+- **Switch liveries live** — `COMAC Prototype` (B-001A, 2017), `China Eastern` (B-919A, 2022), and the
+  original `Cloud Brocade / 云锦` concept. Fuselage art, fin decals, winglets, engine cowls and belly
+  fairing all recolour together.
+- **Change environments** — `Hangar` is a dark studio with a lit display ring; `In flight` lifts the
+  gear, spools the fans, banks gently into a procedural cloudscape and broadens the orbit range.
+- **Operate the systems** — retract/deploy the landing gear on the ground, start/stop the engines,
+  enable auto-orbit, or reset the whole experience.
+- **Six camera presets** — Overview, Profile, Planform, Flight deck, Empennage and Gear view.
+- **Technical inspection bay** — five one-click modes in the Studio: **Exterior**, **X-Ray**, **Exploded**,
+  **Cutaway**, and the dedicated **Engine Lab**.
+- **X-Ray** — a Fresnel hologram shader turns the skin into translucent cyan glass, exposing cabin frames,
+  six-abreast seats, flight deck, overhead bins, cargo ULDs, wing spars/ribs and the engine compressor,
+  combustor and turbine stack inside both nacelles.
+- **Exploded view** — radome, tail cone, empennage, port/starboard wings, two LEAP-1C engines, wing-body
+  fairing and landing gear fly apart while the centre fuselage becomes an exposed cabin and structure.
+  Tracked callout labels name each piece.
+- **Cutaway** — a clipping plane opens the near-port fuselage, showing the cabin, cockpit, bins, cargo holds
+  and structural ribs in place; the outer skin closes again when you exit.
+- **LEAP-1C Engine Lab** — a dedicated seven-module teardown (Fan & spinner, Booster, HP compressor,
+  annular Combustor, HP turbine, LP turbine, Exhaust & bypass duct) with rotating spools, pulsing combustion
+  glow, animated bypass/core airflow particles, clickable module tags, a story card per module, and
+  Explode / Pause-Play / Airflow controls. Press `Space` to pause, `Esc` to exit.
+- **Works responsively** — editorial rail + Studio slide-over on tablets; a compact bottom card, icon dock
+  and off-canvas Studio on phones, with portrait-aware camera framing.
+- **Open the About & sources dialog** for accuracy notes, controls, public references and disclaimers.
+
+### Controls at a glance
+
+| Action | Mouse / touch | Keyboard |
+| --- | --- | --- |
+| Orbit | Drag | — |
+| Zoom / pan | Scroll or pinch / right-drag | — |
+| Camera views | Dock buttons | `1` Overview · `2` Profile · `3` Planform · `4` Flight deck · `5` Empennage · `6` Gear view |
+| Inspect features | Aircraft pins, dots or ‹ › arrows | Tab to a pin, then Enter |
+| Landing gear (hangar) | Studio switch | `G` |
+| Hangar / flight | Studio segmented control | `F` |
+| Auto-orbit | Studio switch | `O` |
+| Reset everything | Reset button or brand | `R` |
+| X-Ray / exploded / cutaway | Studio → Technical Inspection | `X` / `E` / `C` |
+| Engine Lab | Studio → Engine Lab | `L` |
+| Pause mechanism (Engine Lab) | Dock → Pause | `Space` |
+| Close dialog / Studio | ✕ button or backdrop | `Esc` |
+
+## Flight mode
+
+![C919 in flight above the clouds](docs/screenshots/flight.png)
+
+The cloud layer, sun glow, lighting, fog and gentle aircraft motion are all generated in the browser.
+Fans keep turning, nav lights pulse, and the gear folds away as flight mode settles in.
+
+## Aircraft reference data
+
+Geometry is laid out in metres from publicly documented dimensions. X runs nose(+) to tail(−), Y is up,
+and Z is spanwise.
+
+| Reference | Value used |
+| --- | --- |
+| Overall length | 38.90 m |
+| Wingspan | 35.80 m |
+| Tail height | 11.95 m |
+| Main-wheel track | 7.62 m |
+| Wheelbase | 13.47 m |
+| Nose wheel to nose | 5.28 m |
+| Engine centreline offset from fuselage centreline | 6.13 m |
+| Engine intake to nose | 12.08 m |
+| Seating | 158–192 seats, typically 3–3 in economy |
+| Range, STD / ER | 4,075 km / 5,555 km |
+| Powerplant | 2 × CFM LEAP-1C, 31,000 lbf max take-off thrust, 78 in fan |
+| Flight deck | 5 × 15.4 in displays, integrated sidestick, quiet-dark design |
+
+The wing is a lofted supercritical-style aerofoil with 24-point sections and twist; the fuselage is a
+156-ring variable-radius loft with a sharpened radome, upswept tail cone and APU nozzle. The vertical fin,
+stabilisers, LEAP-1C nacelles, 18-blade fan rotors, pylons and tricycle undercarriage are all generated
+from code.
+
+## More screenshots
+
+| Cloud Brocade concept livery | Planform view |
+| --- | --- |
+| ![Cloud Brocade livery](docs/screenshots/brocade.png) | ![Planform camera view](docs/screenshots/planform.png) |
+
+### Technical inspection & Engine Lab
+
+| X-Ray: structure under the skin | Exploded: eight separable components |
+| --- | --- |
+| ![X-Ray inspection mode](docs/screenshots/xray.png) | ![Exploded aircraft view](docs/screenshots/exploded.png) |
+
+| Cutaway: cabin and flight deck in place | LEAP-1C Engine Lab: seven-module teardown |
+| --- | --- |
+| ![Cutaway view](docs/screenshots/cutaway.png) | ![LEAP-1C Engine Lab](docs/screenshots/engine-lab.png) |
+
+![Annular combustor close-up in Engine Lab](docs/screenshots/engine-combustor.png)
+
+![Mobile layout](docs/screenshots/mobile-hero.png)
+
+## Under the hood
+
+- **Three.js r180 / WebGL 2**, bundled with esbuild into an IIFE so the viewer also works from `file://`.
+- **Procedural artwork:** liveries, windows, doors, cockpit glazing, registration, fin decals and panel
+  seams are drawn into HTML canvases at runtime: 4096 × 1024 fuselage maps and 768 × 1024 fin decals per
+  livery, plus floor/pad, cloud, sun and glow textures.
+- **Interior model:** 15 fuselage frames and 12 stringers, a 26-row six-abreast seat layout built from
+  instanced meshes, overhead bins, cargo ULDs, a five-display flight deck, and wing spars/ribs tucked
+  beneath the skin. A second, complete 18-blade fan + compressor/combustor/turbine stack lives inside each
+  nacelle.
+- **Inspection rendering:** a custom additive Fresnel `ShaderMaterial` for X-ray shells; local clipping
+  planes + double-sided skin for the cutaway; eased world-space offsets for exploded assemblies; projected
+  DOM callouts and module tags.
+- **Engine Lab:** seven independently selectable module groups, counter-rotating rotor/stator blade
+  instancing, three shafts (LP/HP), emissive annular combustor with pulsing point light and glow sprites,
+  plus 180 additive airflow particles tracing the cold bypass stream and the hot core stream. All stage
+  counts are illustrative and not a manufacturer bill of materials.
+- **Materials:** `MeshPhysicalMaterial` clear-coated paint, satin metal, brushed fan blades, rubber tyres
+  and chrome, lit by a PMREM `RoomEnvironment`, a six-degree key/fill/rim light rig, PCF soft shadows and
+  ACES filmic tone mapping.
+- **Interactions:** `OrbitControls` with zoom-to-cursor, damped motion and preset camera tweens. Hotspot
+  pins are projected from 3D anchors and visibility-tested by raycasting plus UI-panel occlusion.
+- **View composition:** a horizontal projection offset places the aircraft between the editorial rail
+  and Studio panel without disturbing the orbit target; portrait screens use a wider lens and scaled
+  camera poses.
+- **Zero runtime requests:** the standalone build inlines every byte. System font stacks are used for
+  the interface so there are no web-font downloads.
+
+## Project map
+
+```text
+index.html                 modular page shell (loads dist/)
+C919-3D-Study.html         single-file offline build
+src/
+  main.js                  scene, environment, camera, hotspots, state & event wiring
+  aircraft.js              procedural airframe, materials, engine, gear, lights
+  engine-lab.js            standalone LEAP-1C Engine Lab mechanism & airflow
+  textures.js              livery artwork, canvas maps, floor/sky textures
+  data.js                  reference specs, hotspots, liveries, camera presets, copy
+  styles.css               responsive UI, panels, hotspots, loader, About dialog
+tools/
+  build.mjs                esbuild bundle + standalone inline build
+  inline.mjs               refresh standalone from existing dist/
+  serve.mjs                small zero-dependency static preview server
+  check.mjs                Playwright end-to-end browser checks
+dist/                      built c919.js and c919.css
+docs/screenshots/          screenshots used in this README
+```
+
+### Rebuild & verify
+
+```powershell
+pnpm build
+pnpm inline
+```
+
+`tools/check.mjs` exercises the actual page in Chrome/Edge: initial render, all three liveries, X-ray /
+exploded / cutaway transitions and material restoration, Engine Lab module selection / pause / airflow /
+collapse, pin/card navigation, flight mode and gear sequencing, system switches, orbit drag, wheel zoom,
+keyboard shortcuts, About dialog, tablet Studio slide-over, phone layout, reset, and the offline `file://`
+build with zero external requests. The final run passed **82 checks** with no console errors.
+
+```powershell
+# terminal 1
+pnpm serve
+
+# terminal 2
+pnpm check
+# optional: CHECK_SHOTS=docs/screenshots STANDALONE_PATH=C919-3D-Study.html pnpm check
+```
+
+If Node cannot spawn a browser (for example inside a strict sandbox), launch Chrome with
+`--remote-debugging-port=9333` on the viewer URL and run the check with
+`CDP_URL=http://127.0.0.1:9333 CDP_REUSE=1`.
+
+## Accuracy, sources & credit
+
+This is an independent visualisation and interactive illustration, **not** a certified engineering model.
+Overall dimensions come from COMAC's public C919 documentation; small fittings, finishes, control-surface
+definitions and some internal proportions are simplified or artistically inferred. Liveries are stylised
+interpretations — the Cloud Brocade scheme is an original concept. C919, COMAC, China Eastern and other
+marks belong to their respective owners; this project is not affiliated with, sponsored by or endorsed by
+COMAC or China Eastern.
+
+Cutaway frames, cabin fittings, wing ribs and engine stage counts are schematic illustrations chosen to make
+the airframe and two-spool turbofan cycle legible; they are not manufacturing, maintenance or engineering
+data. The LEAP-1C Engine Lab is an educational mechanism model, not a CFM drawing.
+
+Public references consulted:
+
+- COMAC — *C919 Ramp Servicing Operations Information (RSOI)*, overall dimensions & ground servicing data:
+  <http://www.comac.cc/fujian/c919rsoi.pdf>
+- COMAC — *C919 Aeroplane Characteristics for Airport Planning* (ACAP):
+  <http://www.comac.cc/fujian/c919acap_cn.pdf>
+- COMAC — *C919 Airport Operations Guide*:
+  <http://www.comac.cc/fujian/C919zhinan.pdf>
+- CFM International — *The LEAP engine family* (LEAP-1C, 31,000 lbf, 78 in fan):
+  <https://www.cfmaeroengines.com/leap>
+- Public reporting on the delivered C919 flight deck (5 × 15.4 in displays, sidestick, quiet-dark design)
+  and on the COMAC prototype / China Eastern liveries.
+
+Built with [Three.js](https://threejs.org/) (MIT). UI copy, geometry, livery artwork and interaction design
+were created for this study.

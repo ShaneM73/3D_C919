@@ -1,0 +1,2211 @@
+import * as THREE from 'three';
+import { LIVERIES } from './data.js';
+import {
+  createFuselageTexture,
+  createFinDecalTexture,
+  createNacelleLabelTexture,
+  createGlowTexture,
+  PLANE_LENGTH,
+} from './textures.js';
+
+// ---------------------------------------------------------------------------
+// Aircraft reference geometry (metres). X = nose(+)/tail(-), Y = up, Z = port(+).
+// Sources: COMAC C919 RSOI overall dimensions (2025) and public C919 data.
+// ---------------------------------------------------------------------------
+
+const L2 = PLANE_LENGTH / 2;
+const BODY_TAIL_X = -19.14;
+const TAIL_START_X = -9.7;
+const TAIL_FORM_END = -19.8;
+const NOSE_LEN = 5.02;
+const NOSE_X0 = L2 - NOSE_LEN;
+const FUS_CY = 4.06;
+
+const WING_TIP_Z = 17.9;
+const WINGLET_Z = 15.2;
+const WING_DIHEDRAL = 0.066;
+const WING_ROOT_Y = 3.36;
+const WINGLET_RISE = 1.0;
+
+const STAB_TIP_Z = 6.3;
+const FIN_ROOT_Y = 5.2;
+const FIN_TIP_Y = 11.95;
+
+const ENG_Y = 2.02;
+const ENG_Z = 6.13;
+const ENG_FRONT_X = 7.37;
+const FAN_FACE_X = 6.42;
+const NOSE_GEAR_X = 14.17;
+const MAIN_GEAR_X = 0.7;
+const MAIN_GEAR_Z = 3.81;
+
+const LIVERIES_BY_ID = Object.fromEntries(LIVERIES.map((l) => [l.id, l]));
+const LIVERY_LOOK = {
+  comac: {
+    fin: '#078b78',
+    winglet: '#0d8e84',
+    nacelleAccent: '#0b6f98',
+    fairing: '#e9eef0',
+    finDecalTint: '#ffffff',
+  },
+  chinaEastern: {
+    fin: '#eef2f3',
+    winglet: '#1e4f94',
+    nacelleAccent: '#1b4b8a',
+    fairing: '#edf1f3',
+    finDecalTint: '#ffffff',
+  },
+  brocade: {
+    fin: '#0a2c42',
+    winglet: '#184a61',
+    nacelleAccent: '#bd8c50',
+    fairing: '#0c4c60',
+    finDecalTint: '#ffffff',
+  },
+};
+
+const clamp = (v, a = 0, b = 1) => Math.max(a, Math.min(b, v));
+const lerp = (a, b, t) => a + (b - a) * t;
+const smooth = (t) => t * t * (3 - 2 * t);
+const easeInOut = (t) => (t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2);
+
+const Y_AXIS = new THREE.Vector3(0, 1, 0);
+const tmpV1 = new THREE.Vector3();
+const tmpV2 = new THREE.Vector3();
+
+// ---------------------------------------------------------------------------
+// Small mesh helpers
+// ---------------------------------------------------------------------------
+
+function makeMesh(geometry, material, { cast = true, receive = true, noOcclude = false } = {}) {
+  const mesh = new THREE.Mesh(geometry, material);
+  mesh.castShadow = cast;
+  mesh.receiveShadow = receive;
+  if (noOcclude) mesh.userData.noOcclude = true;
+  return mesh;
+}
+
+function rodBetween(a, b, radius, material, radialSegments = 12, radiusEnd = radius) {
+  const dir = tmpV1.copy(b).sub(a);
+  const len = dir.length();
+  const geo = new THREE.CylinderGeometry(radiusEnd, radius, len, radialSegments, 1, false);
+  const mesh = makeMesh(geo, material);
+  mesh.position.copy(a).addScaledVector(dir, 0.5);
+  mesh.quaternion.setFromUnitVectors(Y_AXIS, dir.clone().normalize());
+  return mesh;
+}
+
+function addRod(parent, a, b, radius, material, radialSegments = 12) {
+  const mesh = rodBetween(a, b, radius, material, radialSegments);
+  parent.add(mesh);
+  return mesh;
+}
+
+function latheAlongX(profile, material, segments = 56) {
+  const pts = profile.map(([r, x]) => new THREE.Vector2(Math.max(r, 0.0001), x));
+  const geo = new THREE.LatheGeometry(pts, segments);
+  geo.rotateZ(-Math.PI / 2);
+  const mesh = makeMesh(geo, material);
+  return mesh;
+}
+
+// ---------------------------------------------------------------------------
+// Fuselage
+// ---------------------------------------------------------------------------
+
+function fuselageAt(x) {
+  let ry = 2.02;
+  let rz = 1.985;
+  let cy = FUS_CY;
+
+  if (x > NOSE_X0) {
+    const u = clamp((x - NOSE_X0) / NOSE_LEN);
+    // A longer, sharper radome than a hemisphere: flat blend at the cabin join
+    // and a finely rounded tip (super-ellipse profile).
+    const f = Math.pow(Math.max(0, 1 - Math.pow(u, 1.58)), 0.73);
+    ry *= f;
+    rz *= f;
+    cy -= 0.44 * Math.pow(u, 1.75);
+  } else if (x < TAIL_START_X) {
+    const p = clamp((TAIL_START_X - x) / (TAIL_START_X - TAIL_FORM_END));
+    const f = Math.pow(Math.max(0, 1 - p), 0.6);
+    ry *= f;
+    rz *= f;
+    cy += 1.25 * Math.pow(p, 1.65);
+  }
+  return { ry, rz, cy };
+}
+
+export function fuselageTopAt(x) {
+  const p = fuselageAt(x);
+  return p.cy + p.ry;
+}
+
+function fuselageBottomAt(x) {
+  const p = fuselageAt(x);
+  return p.cy - p.ry;
+}
+
+function buildFuselageGeometry(xStart = BODY_TAIL_X, xEnd = L2, N = 64) {
+  const SEG = 72;
+  const positions = [];
+  const uvs = [];
+  const indices = [];
+
+  for (let i = 0; i <= N; i++) {
+    const s = i / N;
+    const x = lerp(xStart, xEnd, 0.5 - 0.5 * Math.cos(Math.PI * s));
+    const p = fuselageAt(x);
+    for (let j = 0; j <= SEG; j++) {
+      const alpha = -Math.PI + (2 * Math.PI * j) / SEG;
+      positions.push(x, p.cy + p.ry * Math.cos(alpha), p.rz * Math.sin(alpha));
+      uvs.push((x + L2) / PLANE_LENGTH, 1 - (alpha + Math.PI) / (2 * Math.PI));
+    }
+  }
+  for (let i = 0; i < N; i++) {
+    for (let j = 0; j < SEG; j++) {
+      const a = i * (SEG + 1) + j;
+      const b = (i + 1) * (SEG + 1) + j;
+      const c = a + 1;
+      const d = b + 1;
+      indices.push(a, c, b, b, c, d);
+    }
+  }
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+  geo.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
+  geo.setIndex(indices);
+  geo.computeVertexNormals();
+  return geo;
+}
+
+// ---------------------------------------------------------------------------
+// Aerofoil loft family (wings, stabilisers, fin)
+// ---------------------------------------------------------------------------
+
+function nacaHalfThickness(c, t) {
+  return (
+    5 *
+    t *
+    (0.2969 * Math.sqrt(c) -
+      0.126 * c -
+      0.3516 * c * c +
+      0.2843 * c * c * c -
+      0.1036 * c * c * c * c)
+  );
+}
+
+function nacaCamber(c, m, p = 0.4) {
+  if (m === 0) return 0;
+  if (c < p) return (m / (p * p)) * (2 * p * c - c * c);
+  return (m / ((1 - p) * (1 - p))) * (1 - 2 * p + 2 * p * c - c * c);
+}
+
+const AIRFOIL_M = 13;
+const AIRFOIL_CS = (() => {
+  const up = [];
+  for (let j = 0; j < AIRFOIL_M; j++) up.push((1 - Math.cos((Math.PI * j) / (AIRFOIL_M - 1))) / 2);
+  const ring = [...up];
+  for (let j = AIRFOIL_M - 2; j >= 1; j--) ring.push(up[j]);
+  return ring;
+})();
+
+function buildSpanAirfoilGeometry({
+  z0,
+  z1,
+  steps,
+  evaluate,
+  closeStart = true,
+  closeEnd = true,
+}) {
+  const M = AIRFOIL_CS.length;
+  const positions = [];
+  const uvs = [];
+  const indices = [];
+  const sections = [];
+  for (let i = 0; i <= steps; i++) {
+    const t = i / steps;
+    const z = lerp(z0, z1, t);
+    const st = evaluate(z, t);
+    sections.push(st);
+    const cCount = AIRFOIL_CS.length;
+    for (let j = 0; j < cCount; j++) {
+      const ringIdx = j < AIRFOIL_M ? j : cCount - j;
+      const c = AIRFOIL_CS[ringIdx];
+      const lowerSide = j >= AIRFOIL_M;
+      const yc = nacaCamber(c, st.camber);
+      const yt = nacaHalfThickness(c, st.thickness);
+      let dx = -(c - 0.25) * st.chord;
+      let dy = (lowerSide ? yc - yt : yc + yt) * st.chord;
+      const phi = THREE.MathUtils.degToRad(st.twist);
+      const cs = Math.cos(phi);
+      const sn = Math.sin(phi);
+      const rx = dx * cs - dy * sn;
+      const ry = dx * sn + dy * cs;
+      const x = st.le + (st.xShift || 0) - 0.25 * st.chord + rx;
+      positions.push(x, st.y + ry, z);
+      uvs.push(c, t);
+    }
+  }
+  const ringLen = AIRFOIL_CS.length;
+  for (let i = 0; i < steps; i++) {
+    for (let j = 0; j < ringLen; j++) {
+      // ring wraps from last vertex back to ring 0
+      const jn = (j + 1) % ringLen;
+      const a = i * M + j;
+      const c = i * M + jn;
+      const b = (i + 1) * M + j;
+      const d = (i + 1) * M + jn;
+      indices.push(a, c, b, b, c, d);
+    }
+  }
+  const addCap = (sectionIndex, reverse) => {
+    const sec = sections[sectionIndex];
+    const base = sectionIndex * M;
+    const centerIndex = positions.length / 3;
+    positions.push(sec.le - 0.5 * sec.chord + (sec.xShift || 0), sec.y, lerp(z0, z1, sectionIndex / steps));
+    uvs.push(0.5, sectionIndex === 0 ? 0 : 1);
+    for (let j = 0; j < M; j++) {
+      const a = base + j;
+      const b = base + ((j + 1) % M);
+      if (reverse) indices.push(centerIndex, b, a);
+      else indices.push(centerIndex, a, b);
+    }
+  };
+  if (closeStart) addCap(0, true);
+  if (closeEnd) addCap(steps, false);
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+  geo.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
+  geo.setIndex(indices);
+  geo.computeVertexNormals();
+  return { geometry: geo, sections };
+}
+
+function evalWing(z, winglet = false) {
+  const q = clamp(z / WING_TIP_Z);
+  const le = lerp(6.9, -2.05, q);
+  const te = lerp(0.2, -3.47, q);
+  let y = WING_ROOT_Y + WING_DIHEDRAL * z;
+  let xShift = 0;
+  if (winglet && z > WINGLET_Z) {
+    const t = clamp((z - WINGLET_Z) / (WING_TIP_Z - WINGLET_Z));
+    y += WINGLET_RISE * smooth(t);
+    xShift = -0.11 * t;
+  }
+  return {
+    le,
+    te,
+    chord: le - te,
+    y,
+    xShift,
+    thickness: lerp(0.132, 0.097, q),
+    camber: lerp(0.023, 0.013, q),
+    twist: lerp(2.2, -1.8, q),
+  };
+}
+
+function wingPoint(z, c, upper = true, offset = 0.035) {
+  const st = evalWing(z, z > WINGLET_Z + 0.001);
+  const yc = nacaCamber(c, st.camber);
+  const yt = nacaHalfThickness(c, st.thickness);
+  let dx = -(c - 0.25) * st.chord;
+  let dy = (upper ? yc + yt : yc - yt) * st.chord;
+  const phi = THREE.MathUtils.degToRad(st.twist);
+  const cs = Math.cos(phi);
+  const sn = Math.sin(phi);
+  const rx = dx * cs - dy * sn;
+  const ry = dx * sn + dy * cs;
+  return new THREE.Vector3(
+    st.le + st.xShift - 0.25 * st.chord + rx,
+    st.y + ry + (upper ? offset : -offset),
+    z
+  );
+}
+
+function evalStab(z) {
+  const q = clamp(z / STAB_TIP_Z);
+  const le = lerp(-14.02, -16.62, q);
+  const te = lerp(-17.78, -18.06, q);
+  return {
+    le,
+    te,
+    chord: le - te,
+    y: 5.05 + 0.072 * z,
+    xShift: 0,
+    thickness: lerp(0.1, 0.085, q),
+    camber: 0,
+    twist: 0,
+  };
+}
+
+function finAt(t) {
+  const y = lerp(FIN_ROOT_Y, FIN_TIP_Y, t);
+  const le = lerp(-9.95, -14.15, t);
+  const te = lerp(-16.55, -17.4, t);
+  return {
+    y,
+    le,
+    te,
+    chord: le - te,
+    thickness: lerp(0.108, 0.084, t),
+  };
+}
+
+function finSurfacePoint(t, c, side, extra = 0.025) {
+  const st = finAt(t);
+  const yt = nacaHalfThickness(Math.abs(c), st.thickness);
+  return new THREE.Vector3(
+    st.le - c * st.chord,
+    st.y,
+    side * (yt * st.chord + extra)
+  );
+}
+
+function buildFinGeometry() {
+  const steps = 28;
+  const M = AIRFOIL_M;
+  const ringLen = AIRFOIL_CS.length;
+  const positions = [];
+  const uvs = [];
+  const indices = [];
+  for (let i = 0; i <= steps; i++) {
+    const t = i / steps;
+    const st = finAt(t);
+    for (let j = 0; j < ringLen; j++) {
+      const ringIdx = j < M ? j : ringLen - j;
+      const c = AIRFOIL_CS[ringIdx];
+      const lower = j >= M;
+      const yt = nacaHalfThickness(c, st.thickness);
+      positions.push(st.le - c * st.chord, st.y, (lower ? -1 : 1) * yt * st.chord);
+      uvs.push(c, t);
+    }
+  }
+  for (let i = 0; i < steps; i++) {
+    for (let j = 0; j < ringLen; j++) {
+      const jn = (j + 1) % ringLen;
+      const a = i * ringLen + j;
+      const b = (i + 1) * ringLen + j;
+      const c = i * ringLen + jn;
+      const d = (i + 1) * ringLen + jn;
+      indices.push(a, b, c, b, d, c);
+    }
+  }
+  // top cap
+  const topSt = finAt(1);
+  const centerIdx = positions.length / 3;
+  positions.push(topSt.le - 0.5 * topSt.chord, topSt.y, 0);
+  uvs.push(0.5, 1);
+  const base = steps * ringLen;
+  for (let j = 0; j < ringLen; j++) {
+    indices.push(centerIdx, base + ((j + 1) % ringLen), base + j);
+  }
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+  geo.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
+  geo.setIndex(indices);
+  geo.computeVertexNormals();
+  return geo;
+}
+
+function buildFinDecalGeometry(side) {
+  const ts = [];
+  const cs = [];
+  for (let i = 0; i <= 26; i++) ts.push(lerp(0.035, 0.972, i / 26));
+  for (let j = 0; j <= 18; j++) cs.push(lerp(0.052, 0.948, j / 18));
+  const positions = [];
+  const uvs = [];
+  const indices = [];
+  for (let i = 0; i < ts.length; i++) {
+    for (let j = 0; j < cs.length; j++) {
+      const p = finSurfacePoint(ts[i], cs[j], side, 0.03);
+      positions.push(p.x, p.y, p.z);
+      const u = side > 0 ? 1 - cs[j] : cs[j];
+      uvs.push(u, ts[i]);
+    }
+  }
+  const row = cs.length;
+  for (let i = 0; i < ts.length - 1; i++) {
+    for (let j = 0; j < row - 1; j++) {
+      const a = i * row + j;
+      const b = a + 1;
+      const c = a + row;
+      const d = c + 1;
+      indices.push(a, c, b, b, c, d);
+    }
+  }
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+  geo.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
+  geo.setIndex(indices);
+  geo.computeVertexNormals();
+  return geo;
+}
+
+// ---------------------------------------------------------------------------
+// Materials
+// ---------------------------------------------------------------------------
+
+function buildMaterials(anisotropy) {
+  const fuselageTextures = {};
+  const finDecalTextures = {};
+  for (const livery of LIVERIES) {
+    fuselageTextures[livery.id] = createFuselageTexture(livery.id, anisotropy);
+    finDecalTextures[livery.id] = createFinDecalTexture(livery.id, anisotropy);
+  }
+  const nacelleLabelTexture = createNacelleLabelTexture(anisotropy);
+  const glowTexture = createGlowTexture();
+
+  const look = LIVERY_LOOK.comac;
+  const m = {};
+  m.fuselageTextures = fuselageTextures;
+  m.finDecalTextures = finDecalTextures;
+  m.nacelleLabelTexture = nacelleLabelTexture;
+  m.glowTexture = glowTexture;
+
+  m.body = new THREE.MeshPhysicalMaterial({
+    map: fuselageTextures.comac,
+    color: 0xffffff,
+    roughness: 0.27,
+    metalness: 0.06,
+    clearcoat: 0.82,
+    clearcoatRoughness: 0.2,
+    envMapIntensity: 0.95,
+  });
+  // Separate shells for the radome / centre fuselage / tail cone so the
+  // exploded view can pull them apart while all three share the same livery map.
+  m.bodyNose = m.body.clone();
+  m.bodyTail = m.body.clone();
+  m.fairing = new THREE.MeshPhysicalMaterial({
+    color: look.fairing,
+    roughness: 0.32,
+    metalness: 0.08,
+    clearcoat: 0.8,
+    clearcoatRoughness: 0.22,
+    envMapIntensity: 0.9,
+  });
+  m.wing = new THREE.MeshPhysicalMaterial({
+    color: 0xc1ccd3,
+    roughness: 0.34,
+    metalness: 0.55,
+    clearcoat: 0.45,
+    clearcoatRoughness: 0.25,
+    envMapIntensity: 1.0,
+  });
+  m.winglet = new THREE.MeshPhysicalMaterial({
+    color: look.winglet,
+    roughness: 0.3,
+    metalness: 0.22,
+    clearcoat: 0.82,
+    clearcoatRoughness: 0.2,
+    envMapIntensity: 1.0,
+    side: THREE.DoubleSide,
+  });
+  m.fin = new THREE.MeshPhysicalMaterial({
+    color: look.fin,
+    roughness: 0.31,
+    metalness: 0.15,
+    clearcoat: 0.86,
+    clearcoatRoughness: 0.2,
+    envMapIntensity: 1.0,
+    side: THREE.DoubleSide,
+  });
+  m.finDecal = new THREE.MeshStandardMaterial({
+    map: finDecalTextures.comac,
+    transparent: true,
+    depthWrite: false,
+    roughness: 0.4,
+    metalness: 0.0,
+    side: THREE.DoubleSide,
+    polygonOffset: true,
+    polygonOffsetFactor: -2,
+    polygonOffsetUnits: -2,
+    envMapIntensity: 0.5,
+  });
+  m.nacelle = new THREE.MeshPhysicalMaterial({
+    color: 0xf0f3f4,
+    roughness: 0.28,
+    metalness: 0.1,
+    clearcoat: 0.85,
+    clearcoatRoughness: 0.2,
+    envMapIntensity: 1.0,
+    side: THREE.DoubleSide,
+  });
+  m.nacelleAccent = new THREE.MeshPhysicalMaterial({
+    color: look.nacelleAccent,
+    roughness: 0.3,
+    metalness: 0.2,
+    clearcoat: 0.85,
+    clearcoatRoughness: 0.2,
+    envMapIntensity: 1.0,
+    side: THREE.DoubleSide,
+  });
+  m.nacelleLabel = new THREE.MeshStandardMaterial({
+    map: nacelleLabelTexture,
+    transparent: true,
+    depthWrite: false,
+    roughness: 0.42,
+    metalness: 0.0,
+    polygonOffset: true,
+    polygonOffsetFactor: -2,
+    polygonOffsetUnits: -2,
+    side: THREE.DoubleSide,
+  });
+  m.chrome = new THREE.MeshStandardMaterial({
+    color: 0xdfe5e8,
+    roughness: 0.12,
+    metalness: 1.0,
+    envMapIntensity: 1.2,
+  });
+  m.metal = new THREE.MeshStandardMaterial({
+    color: 0x89969f,
+    roughness: 0.32,
+    metalness: 0.85,
+    envMapIntensity: 0.95,
+  });
+  m.strut = new THREE.MeshStandardMaterial({
+    color: 0x64717b,
+    roughness: 0.38,
+    metalness: 0.78,
+    envMapIntensity: 0.9,
+  });
+  m.dark = new THREE.MeshStandardMaterial({
+    color: 0x0b1116,
+    roughness: 0.62,
+    metalness: 0.35,
+    envMapIntensity: 0.6,
+  });
+  m.inlet = new THREE.MeshStandardMaterial({
+    color: 0x0a1218,
+    roughness: 0.48,
+    metalness: 0.55,
+    side: THREE.DoubleSide,
+    envMapIntensity: 0.5,
+  });
+  m.fanBlade = new THREE.MeshStandardMaterial({
+    color: 0x8b959c,
+    roughness: 0.24,
+    metalness: 0.96,
+    side: THREE.DoubleSide,
+    envMapIntensity: 1.1,
+  });
+  m.fanDark = new THREE.MeshStandardMaterial({
+    color: 0x252b30,
+    roughness: 0.55,
+    metalness: 0.55,
+  });
+  m.heat = new THREE.MeshStandardMaterial({
+    color: 0x716b65,
+    roughness: 0.35,
+    metalness: 1.0,
+    side: THREE.DoubleSide,
+    envMapIntensity: 1.0,
+  });
+  m.rubber = new THREE.MeshStandardMaterial({
+    color: 0x090b0d,
+    roughness: 0.9,
+    metalness: 0.0,
+  });
+  m.hub = new THREE.MeshStandardMaterial({
+    color: 0xb7c1c8,
+    roughness: 0.26,
+    metalness: 0.9,
+    envMapIntensity: 1.0,
+  });
+  m.antenna = new THREE.MeshStandardMaterial({
+    color: 0x99a4ab,
+    roughness: 0.4,
+    metalness: 0.48,
+  });
+  m.line = new THREE.LineBasicMaterial({
+    color: 0x2d3d47,
+    transparent: true,
+    opacity: 0.32,
+    depthWrite: false,
+  });
+  m.pod = new THREE.MeshStandardMaterial({
+    color: 0xa8b4bc,
+    roughness: 0.4,
+    metalness: 0.5,
+  });
+  m.wingRib = new THREE.LineBasicMaterial({
+    color: 0x6adfd7,
+    transparent: true,
+    opacity: 0.36,
+    blending: THREE.AdditiveBlending,
+    depthWrite: false,
+  });
+  // Fresnel-style hologram used by the X-ray inspection mode.
+  m.xray = new THREE.ShaderMaterial({
+    uniforms: {
+      uColor: { value: new THREE.Color(0x55ddd2) },
+      uOpacity: { value: 1.0 },
+    },
+    vertexShader: [
+      'varying vec3 vN;',
+      'varying vec3 vV;',
+      'void main() {',
+      '  vec4 mv = modelViewMatrix * vec4(position, 1.0);',
+      '  vN = normalize(normalMatrix * normal);',
+      '  vV = normalize(-mv.xyz);',
+      '  gl_Position = projectionMatrix * mv;',
+      '}',
+    ].join('\n'),
+    fragmentShader: [
+      'uniform vec3 uColor;',
+      'uniform float uOpacity;',
+      'varying vec3 vN;',
+      'varying vec3 vV;',
+      'void main() {',
+      '  float f = pow(1.0 - abs(dot(normalize(vN), normalize(vV))), 2.15);',
+      '  float a = (0.035 + f * 0.42) * uOpacity;',
+      '  vec3 col = uColor * (0.38 + f * 1.25);',
+      '  gl_FragColor = vec4(col, a);',
+      '  #include <tonemapping_fragment>',
+      '  #include <colorspace_fragment>',
+      '}',
+    ].join('\n'),
+    transparent: true,
+    depthWrite: false,
+    side: THREE.DoubleSide,
+    blending: THREE.AdditiveBlending,
+  });
+  return m;
+}
+
+// ---------------------------------------------------------------------------
+// Wings, tip, empennage, details
+// ---------------------------------------------------------------------------
+
+function buildInterior(m) {
+  const g = new THREE.Group();
+  g.name = 'cabin-and-structure';
+
+  const I = {
+    frame: new THREE.LineBasicMaterial({
+      color: 0x66e1d7,
+      transparent: true,
+      opacity: 0.4,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+      toneMapped: false,
+    }),
+    stringer: new THREE.LineBasicMaterial({
+      color: 0x48b8c3,
+      transparent: true,
+      opacity: 0.24,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+      toneMapped: false,
+    }),
+    floor: new THREE.MeshStandardMaterial({ color: 0x243640, roughness: 0.82, metalness: 0.12 }),
+    aisle: new THREE.MeshStandardMaterial({ color: 0x38515c, roughness: 0.75, metalness: 0.08 }),
+    seat: new THREE.MeshStandardMaterial({
+      color: 0x1d506a,
+      roughness: 0.68,
+      metalness: 0.02,
+      emissive: 0x0b2d3e,
+      emissiveIntensity: 0.5,
+    }),
+    head: new THREE.MeshStandardMaterial({
+      color: 0xe7cb9a,
+      roughness: 0.62,
+      metalness: 0.02,
+      emissive: 0x3c2d18,
+      emissiveIntensity: 0.35,
+    }),
+    trim: new THREE.MeshStandardMaterial({ color: 0x2f424b, roughness: 0.55, metalness: 0.28 }),
+    bin: new THREE.MeshStandardMaterial({
+      color: 0xd4dcd8,
+      roughness: 0.56,
+      metalness: 0.08,
+      emissive: 0x1d292b,
+      emissiveIntensity: 0.28,
+    }),
+    light: new THREE.MeshBasicMaterial({ color: 0xffdda6, toneMapped: false }),
+    screen: new THREE.MeshBasicMaterial({ color: 0x76f0e6, toneMapped: false }),
+    screenWarm: new THREE.MeshBasicMaterial({ color: 0xffc777, toneMapped: false }),
+    dark: new THREE.MeshStandardMaterial({ color: 0x121c23, roughness: 0.52, metalness: 0.32 }),
+    metal: new THREE.MeshStandardMaterial({ color: 0x93a2a9, roughness: 0.38, metalness: 0.82 }),
+    cargo: new THREE.MeshStandardMaterial({ color: 0xb6ae9d, roughness: 0.68, metalness: 0.18 }),
+    cargoTrim: new THREE.MeshStandardMaterial({ color: 0x6f7c80, roughness: 0.5, metalness: 0.45 }),
+  };
+  g.userData.materials = I;
+
+  // --- Fuselage frames and stringers -------------------------------------
+  const frameXs = [];
+  for (let x = -12.8; x <= 12.9; x += 1.6) frameXs.push(x);
+  for (const x of frameXs) {
+    const p = fuselageAt(x);
+    const pts = [];
+    for (let j = 0; j < 56; j++) {
+      const a = (j / 56) * Math.PI * 2;
+      pts.push(x, p.cy + p.ry * 0.975 * Math.cos(a), p.rz * 0.975 * Math.sin(a));
+    }
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.Float32BufferAttribute(pts, 3));
+    const ring = new THREE.LineLoop(geo, I.frame);
+    ring.renderOrder = 4;
+    g.add(ring);
+  }
+  for (let k = 0; k < 12; k++) {
+    const a = (k / 12) * Math.PI * 2 + 0.26;
+    const pts = [];
+    for (let i = 0; i <= 28; i++) {
+      const x = lerp(-13.2, 13.2, i / 28);
+      const p = fuselageAt(x);
+      pts.push(x, p.cy + p.ry * 0.972 * Math.cos(a), p.rz * 0.972 * Math.sin(a));
+    }
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.Float32BufferAttribute(pts, 3));
+    const line = new THREE.Line(geo, I.stringer);
+    line.renderOrder = 3;
+    g.add(line);
+  }
+
+  // --- Cabin floor --------------------------------------------------------
+  const floorY = 3.86;
+  const floor = makeMesh(new THREE.BoxGeometry(26.6, 0.12, 3.42), I.floor, {
+    cast: false,
+    receive: false,
+  });
+  floor.position.set(-0.35, floorY, 0);
+  g.add(floor);
+  const aisle = makeMesh(new THREE.BoxGeometry(26.4, 0.016, 0.56), I.aisle, {
+    cast: false,
+    receive: false,
+  });
+  aisle.position.set(-0.35, floorY + 0.07, 0);
+  g.add(aisle);
+  // cross beams under the floor
+  for (let x = -12.6; x <= 12.2; x += 1.6) {
+    const beam = makeMesh(new THREE.BoxGeometry(0.075, 0.12, 3.38), I.trim, {
+      cast: false,
+      receive: false,
+    });
+    beam.position.set(x, floorY - 0.105, 0);
+    g.add(beam);
+  }
+
+  // --- Six-abreast cabin seats (instanced) --------------------------------
+  const rows = 26;
+  const zSeats = [-1.34, -0.91, -0.48, 0.48, 0.91, 1.34];
+  const count = rows * zSeats.length;
+  const cushionGeo = new THREE.BoxGeometry(0.46, 0.105, 0.38);
+  const backGeo = new THREE.BoxGeometry(0.105, 0.56, 0.38);
+  const headGeo = new THREE.BoxGeometry(0.11, 0.2, 0.32);
+  const cushion = new THREE.InstancedMesh(cushionGeo, I.seat, count);
+  const back = new THREE.InstancedMesh(backGeo, I.seat, count);
+  const head = new THREE.InstancedMesh(headGeo, I.head, count);
+  cushion.castShadow = false;
+  back.castShadow = false;
+  head.castShadow = false;
+  const dummy = new THREE.Object3D();
+  let idx = 0;
+  for (let r = 0; r < rows; r++) {
+    const rx = 9.9 - r * 0.83;
+    for (let s = 0; s < zSeats.length; s++) {
+      const z = zSeats[s];
+      dummy.rotation.set(0, 0, 0);
+      dummy.position.set(rx, 4.24, z);
+      dummy.scale.set(1, 1, 1);
+      dummy.updateMatrix();
+      cushion.setMatrixAt(idx, dummy.matrix);
+      dummy.rotation.z = 0.13;
+      dummy.position.set(rx - 0.205, 4.53, z);
+      dummy.updateMatrix();
+      back.setMatrixAt(idx, dummy.matrix);
+      dummy.position.set(rx - 0.275, 4.89, z);
+      dummy.updateMatrix();
+      head.setMatrixAt(idx, dummy.matrix);
+      idx += 1;
+    }
+  }
+  for (const inst of [cushion, back, head]) {
+    inst.instanceMatrix.needsUpdate = true;
+    inst.computeBoundingSphere();
+    g.add(inst);
+  }
+  // aisle-side armrests
+  const armGeo = new THREE.BoxGeometry(0.38, 0.045, 0.055);
+  const arms = new THREE.InstancedMesh(armGeo, I.trim, rows * 2);
+  idx = 0;
+  for (let r = 0; r < rows; r++) {
+    const rx = 9.9 - r * 0.83;
+    for (const z of [-0.66, 0.66]) {
+      dummy.rotation.set(0, 0, 0);
+      dummy.position.set(rx - 0.02, 4.31, z);
+      dummy.updateMatrix();
+      arms.setMatrixAt(idx++, dummy.matrix);
+    }
+  }
+  arms.instanceMatrix.needsUpdate = true;
+  arms.computeBoundingSphere();
+  g.add(arms);
+
+  // --- Overhead bins and cabin lighting ----------------------------------
+  for (const side of [-1, 1]) {
+    for (let k = 0; k < 6; k++) {
+      const bin = makeMesh(new THREE.BoxGeometry(3.16, 0.3, 0.5), I.bin, {
+        cast: false,
+        receive: false,
+      });
+      bin.position.set(-9.8 + k * 3.3, 5.2, side * 1.24);
+      g.add(bin);
+    }
+    const strip = makeMesh(new THREE.BoxGeometry(18.6, 0.022, 0.07), I.light, {
+      cast: false,
+      receive: false,
+    });
+    strip.position.set(-1.6, 5.045, side * 1.24);
+    g.add(strip);
+  }
+  for (let k = 0; k < 8; k++) {
+    const ceilingLight = makeMesh(new THREE.BoxGeometry(1.25, 0.025, 0.16), I.light, {
+      cast: false,
+      receive: false,
+    });
+    ceilingLight.position.set(8.2 - k * 2.65, 5.93, 0);
+    g.add(ceilingLight);
+  }
+  // central ceiling spine
+  const spine = makeMesh(new THREE.BoxGeometry(21.5, 0.05, 0.34), I.trim, {
+    cast: false,
+    receive: false,
+  });
+  spine.position.set(-0.6, 5.72, 0);
+  g.add(spine);
+
+  // --- Cargo holds under the cabin floor ----------------------------------
+  const cargoX = [10.55, 8.72, 6.89, -7.7, -9.5, -11.3];
+  for (const x of cargoX) {
+    const uld = makeMesh(new THREE.BoxGeometry(1.42, 0.76, 1.08), I.cargo, {
+      cast: false,
+      receive: false,
+    });
+    uld.position.set(x, 3.28, 0);
+    g.add(uld);
+    const door = makeMesh(new THREE.BoxGeometry(0.025, 0.52, 0.72), I.cargoTrim, {
+      cast: false,
+      receive: false,
+    });
+    door.position.set(x + 0.725, 3.28, 0);
+    g.add(door);
+  }
+  for (const x of [8.72, -9.5]) {
+    const holdFloor = makeMesh(new THREE.BoxGeometry(5.8, 0.06, 1.35), I.trim, {
+      cast: false,
+      receive: false,
+    });
+    holdFloor.position.set(x, 2.93, 0);
+    g.add(holdFloor);
+  }
+  // landing-gear bay recesses
+  for (const [x, y, w, h] of [
+    [MAIN_GEAR_X, 2.55, 2.8, 0.72],
+    [NOSE_GEAR_X, 2.78, 1.35, 0.62],
+  ]) {
+    const bay = makeMesh(new THREE.BoxGeometry(w, h, 1.7), I.dark, {
+      cast: false,
+      receive: false,
+    });
+    bay.position.set(x, y, 0);
+    g.add(bay);
+  }
+
+  // --- Flight deck --------------------------------------------------------
+  const deck = makeMesh(new THREE.BoxGeometry(2.25, 0.12, 1.55), I.floor, {
+    cast: false,
+    receive: false,
+  });
+  deck.position.set(15.0, 4.0, 0);
+  g.add(deck);
+  for (const z of [-0.48, 0.48]) {
+    const seatPan = makeMesh(new THREE.BoxGeometry(0.56, 0.12, 0.46), I.seat, {
+      cast: false,
+      receive: false,
+    });
+    seatPan.position.set(15.05, 4.39, z);
+    g.add(seatPan);
+    const seatBack = makeMesh(new THREE.BoxGeometry(0.16, 0.82, 0.46), I.dark, {
+      cast: false,
+      receive: false,
+    });
+    seatBack.position.set(14.8, 4.82, z);
+    seatBack.rotation.z = 0.15;
+    g.add(seatBack);
+    const seatHead = makeMesh(new THREE.BoxGeometry(0.16, 0.22, 0.34), I.head, {
+      cast: false,
+      receive: false,
+    });
+    seatHead.position.set(14.72, 5.27, z);
+    seatHead.rotation.z = 0.15;
+    g.add(seatHead);
+    const arm = makeMesh(new THREE.BoxGeometry(0.44, 0.065, 0.06), I.trim, {
+      cast: false,
+      receive: false,
+    });
+    arm.position.set(15.02, 4.62, z + Math.sign(z) * 0.26);
+    g.add(arm);
+    const stick = makeMesh(new THREE.CylinderGeometry(0.027, 0.032, 0.34, 10), I.metal, {
+      cast: false,
+      receive: false,
+    });
+    stick.position.set(15.58, 4.5, z * 0.9);
+    stick.rotation.z = -0.18;
+    g.add(stick);
+  }
+  const panel = makeMesh(new THREE.BoxGeometry(0.14, 0.6, 1.4), I.dark, {
+    cast: false,
+    receive: false,
+  });
+  panel.position.set(16.44, 4.76, 0);
+  panel.rotation.z = -0.12;
+  g.add(panel);
+  const displayColors = [I.screen, I.screen, I.screenWarm, I.screen, I.screen];
+  for (let i = 0; i < 5; i++) {
+    const screen = makeMesh(new THREE.BoxGeometry(0.025, 0.25, 0.22), displayColors[i], {
+      cast: false,
+      receive: false,
+    });
+    screen.position.set(16.355, 4.8, -0.48 + i * 0.24);
+    screen.rotation.z = -0.12;
+    g.add(screen);
+  }
+  const glareshield = makeMesh(new THREE.BoxGeometry(0.42, 0.075, 1.36), I.dark, {
+    cast: false,
+    receive: false,
+  });
+  glareshield.position.set(16.3, 5.08, 0);
+  glareshield.rotation.z = 0.08;
+  g.add(glareshield);
+  const pedestal = makeMesh(new THREE.BoxGeometry(0.52, 0.24, 0.28), I.dark, {
+    cast: false,
+    receive: false,
+  });
+  pedestal.position.set(15.8, 4.38, 0);
+  g.add(pedestal);
+  const pedestalScreen = makeMesh(new THREE.BoxGeometry(0.18, 0.02, 0.2), I.screen, {
+    cast: false,
+    receive: false,
+  });
+  pedestalScreen.position.set(15.76, 4.51, 0);
+  pedestalScreen.rotation.z = 0.22;
+  g.add(pedestalScreen);
+  const overhead = makeMesh(new THREE.BoxGeometry(0.6, 0.06, 0.56), I.trim, {
+    cast: false,
+    receive: false,
+  });
+  overhead.position.set(15.25, 5.45, 0);
+  g.add(overhead);
+
+  g.traverse((o) => {
+    if (o.isMesh || o.isInstancedMesh) {
+      o.castShadow = false;
+      o.receiveShadow = false;
+      o.userData.noOcclude = true;
+    }
+  });
+  return g;
+}
+
+function buildWingGroup(m) {
+  const group = new THREE.Group();
+  group.name = 'wing-cluster';
+
+  const main = buildSpanAirfoilGeometry({
+    z0: 0.55,
+    z1: WINGLET_Z,
+    steps: 36,
+    evaluate: (z) => evalWing(z, false),
+  }).geometry;
+  const tip = buildSpanAirfoilGeometry({
+    z0: WINGLET_Z,
+    z1: WING_TIP_Z,
+    steps: 18,
+    evaluate: (z) => evalWing(z, true),
+  }).geometry;
+
+  const wingSides = {};
+  for (const side of [1, -1]) {
+    const g = new THREE.Group();
+    g.scale.z = side;
+    g.add(makeMesh(main, m.wing));
+    g.add(makeMesh(tip, m.winglet));
+
+    // Flap-track fairings under the trailing edge
+    for (const z of [5.3, 8.0, 10.7, 13.3]) {
+      const st = evalWing(z, false);
+      const pod = makeMesh(new THREE.SphereGeometry(1, 18, 10), m.pod);
+      pod.scale.set(1.45, 0.14, 0.165);
+      pod.position.set(st.te + 0.72, st.y - 0.12, z);
+      g.add(pod);
+    }
+
+    // Panel and control-surface engraving lines
+    const pts = [];
+    for (const c of [0.155, 0.72, 0.8]) {
+      let prev = null;
+      for (let k = 0; k <= 30; k++) {
+        const z = lerp(1.05, 15.0, k / 30);
+        const p = wingPoint(z, c, true, 0.026);
+        if (prev) pts.push(prev.x, prev.y, prev.z, p.x, p.y, p.z);
+        prev = p;
+      }
+    }
+    for (const z of [4.2, 7.35, 10.6, 13.7]) {
+      let prev = null;
+      for (let k = 0; k <= 7; k++) {
+        const c = lerp(0.17, 0.8, k / 7);
+        const p = wingPoint(z, c, true, 0.026);
+        if (prev) pts.push(prev.x, prev.y, prev.z, p.x, p.y, p.z);
+        prev = p;
+      }
+    }
+    const lgeo = new THREE.BufferGeometry();
+    lgeo.setAttribute('position', new THREE.Float32BufferAttribute(pts, 3));
+    const lines = new THREE.LineSegments(lgeo, m.line);
+    lines.userData.noOcclude = true;
+    lines.renderOrder = 2;
+    g.add(lines);
+
+    // Internal wing box: spars and ribs, tucked just beneath the skin. They
+    // stay hidden in normal lighting and appear when the skin turns to X-ray.
+    const sp = [];
+    for (const c of [0.2, 0.34, 0.66, 0.78]) {
+      let prev = null;
+      for (let k = 0; k <= 32; k++) {
+        const z = lerp(1.2, 15.1, k / 32);
+        const p = wingPoint(z, c, true, -0.045);
+        if (prev) sp.push(prev.x, prev.y, prev.z, p.x, p.y, p.z);
+        prev = p;
+      }
+    }
+    for (let z = 3.1; z <= 14.4; z += 1.55) {
+      let prev = null;
+      for (let k = 0; k <= 9; k++) {
+        const c = lerp(0.17, 0.82, k / 9);
+        const p = wingPoint(z, c, true, -0.045);
+        if (prev) sp.push(prev.x, prev.y, prev.z, p.x, p.y, p.z);
+        prev = p;
+      }
+    }
+    const sgeo = new THREE.BufferGeometry();
+    sgeo.setAttribute('position', new THREE.Float32BufferAttribute(sp, 3));
+    const skeleton = new THREE.LineSegments(sgeo, m.wingRib);
+    skeleton.userData.noOcclude = true;
+    skeleton.renderOrder = 3;
+    g.add(skeleton);
+
+    group.add(g);
+    wingSides[side > 0 ? 'port' : 'starboard'] = g;
+  }
+
+  return { group, port: wingSides.port, starboard: wingSides.starboard };
+}
+
+function buildEmpennage(m) {
+  const group = new THREE.Group();
+  group.name = 'empennage';
+
+  // Vertical fin body
+  const finGeo = buildFinGeometry();
+  const fin = makeMesh(finGeo, m.fin);
+  fin.userData.noOcclude = false;
+  group.add(fin);
+
+  // Fin decals (separate port/starboard UV orientation so both read correctly)
+  for (const side of [1, -1]) {
+    const decal = makeMesh(buildFinDecalGeometry(side), m.finDecal, {
+      cast: false,
+      receive: false,
+      noOcclude: true,
+    });
+    decal.renderOrder = 3;
+    group.add(decal);
+  }
+
+  // Dorsal fin fillet
+  const fillet = makeMesh(new THREE.SphereGeometry(1, 24, 12), m.fin);
+  fillet.scale.set(1.75, 0.36, 0.13);
+  fillet.position.set(-10.55, 6.13, 0);
+  fillet.rotation.z = -0.09;
+  group.add(fillet);
+
+  // Horizontal stabilisers
+  const stabGeo = buildSpanAirfoilGeometry({
+    z0: 0.35,
+    z1: STAB_TIP_Z,
+    steps: 18,
+    evaluate: (z) => evalStab(z),
+  }).geometry;
+  for (const side of [1, -1]) {
+    const g = new THREE.Group();
+    g.scale.z = side;
+    g.add(makeMesh(stabGeo, m.wing));
+
+    const pts = [];
+    for (const c of [0.16, 0.72]) {
+      let prev = null;
+      for (let k = 0; k <= 16; k++) {
+        const z = lerp(0.8, 6.15, k / 16);
+        const st = evalStab(z);
+        // approximate upper surface + small thickness offset
+        const cC = c;
+        const off = (nacaCamber(cC, 0) + nacaHalfThickness(cC, st.thickness)) * st.chord + 0.024;
+        const p = new THREE.Vector3(st.le - cC * st.chord, st.y + off, z);
+        if (prev) pts.push(prev.x, prev.y, prev.z, p.x, p.y, p.z);
+        prev = p;
+      }
+    }
+    const lgeo = new THREE.BufferGeometry();
+    lgeo.setAttribute('position', new THREE.Float32BufferAttribute(pts, 3));
+    const lines = new THREE.LineSegments(lgeo, m.line);
+    lines.userData.noOcclude = true;
+    lines.renderOrder = 2;
+    g.add(lines);
+    group.add(g);
+  }
+  return group;
+}
+
+function buildAntenna(parent, m, x, top = true) {
+  const shape = new THREE.Shape();
+  shape.moveTo(-0.22, 0);
+  shape.lineTo(0.2, 0);
+  shape.lineTo(0.11, 0.25);
+  shape.lineTo(-0.05, 0.25);
+  shape.closePath();
+  const geo = new THREE.ExtrudeGeometry(shape, {
+    depth: 0.035,
+    bevelEnabled: false,
+    steps: 1,
+  });
+  geo.translate(0, 0, -0.0175);
+  const mesh = makeMesh(geo, m.antenna);
+  const baseY = top ? fuselageTopAt(x) - 0.015 : fuselageBottomAt(x) + 0.015;
+  mesh.position.set(x, baseY, 0);
+  if (!top) mesh.scale.y = -1;
+  parent.add(mesh);
+}
+
+function buildFuselageDetails(root, m) {
+  // blade antennas on the crown and belly
+  for (const x of [10.15, 1.55, -7.7]) buildAntenna(root, m, x, true);
+  for (const x of [6.95, -2.55]) buildAntenna(root, m, x, false);
+
+  // pitot probes / AoA vanes near the flight deck (stored separately so the
+  // exploded radome can take its probes with it)
+  const probes = new THREE.Group();
+  probes.name = 'nose-probes';
+  for (const side of [1, -1]) {
+    const p1 = new THREE.Vector3(17.27, 3.56, side * 1.48);
+    const p2 = p1.clone().add(new THREE.Vector3(0.26, 0, 0));
+    probes.add(rodBetween(p1, p2, 0.018, m.chrome, 8));
+    const p3 = new THREE.Vector3(16.55, 4.0, side * 1.9);
+    const p4 = p3.clone().add(new THREE.Vector3(-0.17, 0.02, 0));
+    probes.add(rodBetween(p4, p3, 0.028, m.antenna, 6));
+  }
+  return probes;
+}
+
+// ---------------------------------------------------------------------------
+// Engines
+// ---------------------------------------------------------------------------
+
+function nacelleOuterRadius(x) {
+  const prof = [
+    [7.37, 1.18],
+    [7.26, 1.27],
+    [6.95, 1.32],
+    [6.3, 1.34],
+    [5.6, 1.325],
+    [4.9, 1.27],
+    [4.42, 1.2],
+    [4.2, 1.155],
+    [3.9, 1.08],
+    [3.62, 1.01],
+  ];
+  if (x >= prof[0][0]) return prof[0][1];
+  for (let i = 0; i < prof.length - 1; i++) {
+    const a = prof[i];
+    const b = prof[i + 1];
+    if (x <= a[0] && x >= b[0]) {
+      const t = (a[0] - x) / (a[0] - b[0]);
+      return lerp(a[1], b[1], t);
+    }
+  }
+  return prof[prof.length - 1][1];
+}
+
+function buildFanRotor(m) {
+  const rotor = new THREE.Group();
+  const bladeGeo = (() => {
+    const radialSteps = 5;
+    const chordSteps = 5;
+    const positions = [];
+    const indices = [];
+    for (let i = 0; i <= radialSteps; i++) {
+      const s = i / radialSteps;
+      const rr = lerp(0.235, 0.94, s);
+      const chord = lerp(0.14, 0.25, s);
+      const sweep = 0.33 * s * s;
+      const twist = 0.78 - 0.42 * s;
+      for (let j = 0; j <= chordSteps; j++) {
+        const u = j / chordSteps - 0.5;
+        const tang = u * chord;
+        const camber = 0.055 * Math.sin(Math.PI * (j / chordSteps)) * Math.sin(Math.PI * s * 0.9 + 0.35);
+        const x = sweep + tang * Math.sin(twist) + camber;
+        const z = tang * Math.cos(twist);
+        positions.push(x, rr, z);
+      }
+    }
+    const row = chordSteps + 1;
+    for (let i = 0; i < radialSteps; i++) {
+      for (let j = 0; j < chordSteps; j++) {
+        const a = i * row + j;
+        const b = a + 1;
+        const c = a + row;
+        const d = c + 1;
+        indices.push(a, c, b, b, c, d);
+      }
+    }
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+    g.setIndex(indices);
+    g.computeVertexNormals();
+    return g;
+  })();
+
+  const bladeCount = 18;
+  for (let i = 0; i < bladeCount; i++) {
+    const blade = makeMesh(bladeGeo, m.fanBlade, { receive: false });
+    blade.rotation.x = (i / bladeCount) * Math.PI * 2;
+    rotor.add(blade);
+  }
+
+  // spinner
+  const spinnerGeo = new THREE.ConeGeometry(0.235, 0.62, 36, 1, false);
+  spinnerGeo.rotateZ(-Math.PI / 2);
+  const spinner = makeMesh(spinnerGeo, m.chrome);
+  spinner.position.x = 0.26;
+  rotor.add(spinner);
+  const spinnerRoot = makeMesh(new THREE.CylinderGeometry(0.238, 0.238, 0.06, 32), m.metal);
+  spinnerRoot.rotation.z = -Math.PI / 2;
+  spinnerRoot.position.x = -0.02;
+  rotor.add(spinnerRoot);
+  return rotor;
+}
+
+function buildNacelleLabel(m, side) {
+  const x0 = 4.98;
+  const x1 = 6.76;
+  const phiC = side * 0.86;
+  const halfPhi = 0.175;
+  const nx = 12;
+  const np = 3;
+  const positions = [];
+  const uvs = [];
+  const indices = [];
+  for (let i = 0; i <= nx; i++) {
+    const tx = i / nx;
+    const x = lerp(x0, x1, tx);
+    const r = nacelleOuterRadius(x) + 0.012;
+    for (let j = 0; j <= np; j++) {
+      const tp = j / np;
+      const phi = phiC + lerp(-halfPhi, halfPhi, tp);
+      positions.push(x, Math.cos(phi) * r, Math.sin(phi) * r);
+      uvs.push(side > 0 ? tx : 1 - tx, 1 - tp);
+    }
+  }
+  const row = np + 1;
+  for (let i = 0; i < nx; i++) {
+    for (let j = 0; j < np; j++) {
+      const a = i * row + j;
+      const b = a + 1;
+      const c = a + row;
+      const d = c + 1;
+      indices.push(a, c, b, b, c, d);
+    }
+  }
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+  geo.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
+  geo.setIndex(indices);
+  geo.computeVertexNormals();
+  const mesh = makeMesh(geo, m.nacelleLabel, { cast: false, receive: false, noOcclude: true });
+  mesh.renderOrder = 3;
+  return mesh;
+}
+
+// Axial compressor / turbine blade ring used by the engine core hidden inside
+// each nacelle (revealed in X-ray mode) and by the dedicated Engine Lab.
+function makeCoreBladeGeometry({ rIn, rOut, chordRoot, chordTip, twistRoot = 0.7, twistTip = 0.34, sweep = 0.12 }) {
+  const radialSteps = 3;
+  const chordSteps = 3;
+  const positions = [];
+  const indices = [];
+  for (let i = 0; i <= radialSteps; i++) {
+    const s = i / radialSteps;
+    const rr = lerp(rIn, rOut, s);
+    const chord = lerp(chordRoot, chordTip, s);
+    const twist = lerp(twistRoot, twistTip, s);
+    for (let j = 0; j <= chordSteps; j++) {
+      const u = j / chordSteps - 0.5;
+      const tang = u * chord;
+      const x = sweep * s * s + tang * Math.sin(twist);
+      const z = tang * Math.cos(twist);
+      positions.push(x, rr, z);
+    }
+  }
+  const row = chordSteps + 1;
+  for (let i = 0; i < radialSteps; i++) {
+    for (let j = 0; j < chordSteps; j++) {
+      const a = i * row + j;
+      const b = a + 1;
+      const c = a + row;
+      const d = c + 1;
+      indices.push(a, c, b, b, c, d);
+    }
+  }
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+  geo.setIndex(indices);
+  geo.computeVertexNormals();
+  return geo;
+}
+
+function makeBladeRing({ material, x, rIn, rOut, count, chordRoot, chordTip, twistRoot, twistTip, sweep = 0.1, spin = 0 }) {
+  const geo = makeCoreBladeGeometry({ rIn, rOut, chordRoot, chordTip, twistRoot, twistTip, sweep });
+  const mesh = new THREE.InstancedMesh(geo, material, count);
+  const dummy = new THREE.Object3D();
+  for (let i = 0; i < count; i++) {
+    dummy.position.set(x, 0, 0);
+    dummy.rotation.set((i / count) * Math.PI * 2, 0, 0);
+    dummy.updateMatrix();
+    mesh.setMatrixAt(i, dummy.matrix);
+  }
+  mesh.instanceMatrix.needsUpdate = true;
+  mesh.computeBoundingSphere();
+  mesh.castShadow = false;
+  mesh.receiveShadow = false;
+  mesh.userData.noOcclude = true;
+  if (spin) mesh.userData.spin = spin;
+  return mesh;
+}
+
+function buildEngineCore(m) {
+  const g = new THREE.Group();
+  g.name = 'engine-core';
+  const rotors = [];
+  const glowMat = new THREE.MeshStandardMaterial({
+    color: 0xa34c23,
+    emissive: 0xff7623,
+    emissiveIntensity: 2.3,
+    roughness: 0.45,
+    metalness: 0.25,
+  });
+  const flameMat = new THREE.MeshBasicMaterial({ color: 0xffb45f, toneMapped: false });
+
+  // LP compressor drum
+  const hpDrum = latheAlongX(
+    [
+      [0.23, 6.28],
+      [0.27, 6.08],
+      [0.3, 5.86],
+      [0.31, 5.64],
+      [0.32, 5.42],
+      [0.34, 5.24],
+    ],
+    m.metal,
+    36
+  );
+  g.add(hpDrum);
+
+  // Booster + high-pressure compressor stages
+  const compStages = [
+    [6.12, 0.24, 0.6, 18, 0.1, 0.17, 0.72],
+    [5.94, 0.25, 0.57, 20, 0.09, 0.15, 0.7],
+    [5.76, 0.26, 0.54, 22, 0.085, 0.14, 0.68],
+    [5.58, 0.27, 0.51, 24, 0.075, 0.125, 0.66],
+    [5.4, 0.28, 0.48, 26, 0.07, 0.115, 0.64],
+    [5.22, 0.29, 0.45, 28, 0.062, 0.105, 0.62],
+  ];
+  compStages.forEach(([x, rIn, rOut, count, cr, ct, tw], i) => {
+    const rotor = makeBladeRing({
+      material: m.fanBlade,
+      x,
+      rIn,
+      rOut,
+      count,
+      chordRoot: cr,
+      chordTip: ct,
+      twistRoot: tw,
+      twistTip: tw * 0.55,
+      sweep: 0.12,
+      spin: 0.72,
+    });
+    g.add(rotor);
+    rotors.push(rotor);
+    if (i < compStages.length - 1) {
+      const stator = makeBladeRing({
+        material: m.fanDark,
+        x: x - 0.09,
+        rIn: rIn + 0.015,
+        rOut: rOut - 0.035,
+        count: count + 4,
+        chordRoot: cr * 0.9,
+        chordTip: ct * 0.9,
+        twistRoot: -tw * 0.55,
+        twistTip: -tw * 0.3,
+        sweep: -0.06,
+      });
+      g.add(stator);
+    }
+  });
+  // compressor rear stator vanes
+  g.add(
+    makeBladeRing({
+      material: m.fanDark,
+      x: 5.11,
+      rIn: 0.31,
+      rOut: 0.47,
+      count: 32,
+      chordRoot: 0.06,
+      chordTip: 0.1,
+      twistRoot: -0.36,
+      twistTip: -0.2,
+      sweep: -0.04,
+    })
+  );
+
+  // Annular combustion chamber
+  const flame = makeMesh(new THREE.TorusGeometry(0.41, 0.105, 16, 48), glowMat, {
+    cast: false,
+    receive: false,
+    noOcclude: true,
+  });
+  flame.rotation.y = Math.PI / 2;
+  flame.position.x = 5.01;
+  g.add(flame);
+  const flameCore = makeMesh(new THREE.TorusGeometry(0.305, 0.045, 12, 40), flameMat, {
+    cast: false,
+    receive: false,
+    noOcclude: true,
+  });
+  flameCore.rotation.y = Math.PI / 2;
+  flameCore.position.x = 5.01;
+  g.add(flameCore);
+  for (const x of [5.11, 4.91]) {
+    const casing = makeMesh(new THREE.TorusGeometry(0.515, 0.03, 8, 48), m.metal, {
+      cast: false,
+      receive: false,
+      noOcclude: true,
+    });
+    casing.rotation.y = Math.PI / 2;
+    casing.position.x = x;
+    g.add(casing);
+  }
+  for (let i = 0; i < 12; i++) {
+    const a = (i / 12) * Math.PI * 2;
+    const nozzle = makeMesh(new THREE.SphereGeometry(0.055, 10, 8), m.metal, {
+      cast: false,
+      receive: false,
+      noOcclude: true,
+    });
+    nozzle.position.set(5.135, Math.cos(a) * 0.48, Math.sin(a) * 0.48);
+    g.add(nozzle);
+  }
+
+  // High-pressure turbine (2 stages)
+  for (const [x, rOut, count] of [
+    [4.82, 0.48, 26],
+    [4.65, 0.51, 28],
+  ]) {
+    const rotor = makeBladeRing({
+      material: m.heat,
+      x,
+      rIn: 0.29,
+      rOut,
+      count,
+      chordRoot: 0.085,
+      chordTip: 0.115,
+      twistRoot: 0.62,
+      twistTip: 0.3,
+      sweep: -0.1,
+      spin: 0.9,
+    });
+    g.add(rotor);
+    rotors.push(rotor);
+  }
+  for (const [x, rIn, rOut, count] of [
+    [4.735, 0.31, 0.48, 30],
+    [4.565, 0.32, 0.52, 32],
+  ]) {
+    g.add(
+      makeBladeRing({
+        material: m.fanDark,
+        x,
+        rIn,
+        rOut,
+        count,
+        chordRoot: 0.06,
+        chordTip: 0.09,
+        twistRoot: -0.55,
+        twistTip: -0.25,
+        sweep: 0.05,
+      })
+    );
+  }
+
+  // Low-pressure turbine (4 stages)
+  const lpt = [
+    [4.41, 0.5, 30, 0.56],
+    [4.22, 0.54, 32, 0.56],
+    [4.03, 0.58, 34, 0.55],
+    [3.84, 0.62, 36, 0.55],
+  ];
+  for (const [x, rOut, count, spin] of lpt) {
+    const rotor = makeBladeRing({
+      material: m.heat,
+      x,
+      rIn: 0.34,
+      rOut,
+      count,
+      chordRoot: 0.09,
+      chordTip: 0.13,
+      twistRoot: 0.64,
+      twistTip: 0.28,
+      sweep: -0.12,
+      spin,
+    });
+    g.add(rotor);
+    rotors.push(rotor);
+    g.add(
+      makeBladeRing({
+        material: m.fanDark,
+        x: x - 0.09,
+        rIn: 0.35,
+        rOut: rOut - 0.015,
+        count: count + 4,
+        chordRoot: 0.055,
+        chordTip: 0.085,
+        twistRoot: -0.52,
+        twistTip: -0.22,
+        sweep: 0.045,
+      })
+    );
+  }
+
+  // shafts: LP shaft links fan to LPT, HP shaft links compressor to HPT
+  addRod(g, new THREE.Vector3(3.72, 0, 0), new THREE.Vector3(6.39, 0, 0), 0.05, m.chrome, 12);
+  addRod(g, new THREE.Vector3(4.47, 0, 0), new THREE.Vector3(5.3, 0, 0), 0.093, m.metal, 14);
+  addRod(g, new THREE.Vector3(5.3, 0, 0), new THREE.Vector3(5.84, 0, 0), 0.17, m.fanDark, 16);
+
+  return { group: g, rotors };
+}
+
+function buildEngineSide(m, side) {
+  const group = new THREE.Group();
+  group.name = `engine-${side > 0 ? 'port' : 'starboard'}`;
+  group.position.set(0, ENG_Y, side * ENG_Z);
+
+  // outer fan cowl: white forward section + livery accent rear section
+  const outerProfile = [
+    [1.18, 7.37],
+    [1.27, 7.26],
+    [1.32, 6.95],
+    [1.34, 6.3],
+    [1.325, 5.6],
+    [1.27, 4.9],
+    [1.2, 4.42],
+  ];
+  const accentProfile = [
+    [1.2, 4.42],
+    [1.155, 4.2],
+    [1.08, 3.9],
+    [1.01, 3.62],
+  ];
+  group.add(latheAlongX(outerProfile, m.nacelle, 64));
+  group.add(latheAlongX(accentProfile, m.nacelleAccent, 64));
+
+  // intake duct
+  const duct = [
+    [1.09, 7.35],
+    [0.99, 7.1],
+    [0.94, 6.78],
+    [0.93, 6.36],
+  ];
+  group.add(latheAlongX(duct, m.inlet, 56));
+
+  // polished intake lip
+  const lip = makeMesh(new THREE.TorusGeometry(1.125, 0.068, 14, 72), m.chrome);
+  lip.rotation.y = Math.PI / 2;
+  lip.position.x = 7.385;
+  group.add(lip);
+
+  // thin panel seams on the cowl
+  for (const x of [5.93, 4.44]) {
+    const ring = makeMesh(new THREE.TorusGeometry(nacelleOuterRadius(x) + 0.006, 0.011, 8, 64), m.chrome, {
+      cast: false,
+    });
+    ring.rotation.y = Math.PI / 2;
+    ring.position.x = x;
+    group.add(ring);
+  }
+
+  // dark fan backdrop
+  const backdrop = makeMesh(new THREE.CircleGeometry(0.94, 48), m.inlet);
+  backdrop.rotation.y = Math.PI / 2;
+  backdrop.position.x = 6.35;
+  group.add(backdrop);
+
+  // Compressor, combustor and turbine stack inside the core cowl. It stays
+  // hidden in normal lighting and is revealed by X-ray and the Engine Lab.
+  const core = buildEngineCore(m);
+  group.add(core.group);
+
+  // rotor
+  const rotor = buildFanRotor(m);
+  rotor.position.x = FAN_FACE_X;
+  group.add(rotor);
+
+  // bypass outlet annulus
+  const outlet = makeMesh(new THREE.RingGeometry(0.62, 1.01, 56), m.inlet);
+  outlet.rotation.y = Math.PI / 2;
+  outlet.position.x = 3.615;
+  group.add(outlet);
+
+  // core exhaust plug and primary nozzle
+  const coreProfile = [
+    [0.64, 4.9],
+    [0.635, 4.0],
+    [0.6, 3.55],
+    [0.56, 3.25],
+    [0.47, 2.92],
+    [0.22, 2.56],
+    [0.028, 2.44],
+  ];
+  group.add(latheAlongX(coreProfile, m.heat, 56));
+  const coreCap = makeMesh(new THREE.CylinderGeometry(0.64, 0.64, 0.05, 40), m.fanDark);
+  coreCap.rotation.z = Math.PI / 2;
+  coreCap.position.x = 4.88;
+  group.add(coreCap);
+
+  // Nacelle text decal on the outboard shoulder
+  group.add(buildNacelleLabel(m, side));
+
+  // Pylon: extruded side profile, shared across the thickness
+  const pShape = new THREE.Shape();
+  pShape.moveTo(6.55, 3.22);
+  pShape.lineTo(3.45, 3.22);
+  pShape.quadraticCurveTo(2.85, 3.34, 2.18, 3.95);
+  pShape.lineTo(3.35, 3.99);
+  pShape.lineTo(6.05, 4.03);
+  pShape.quadraticCurveTo(6.62, 3.78, 6.94, 3.42);
+  pShape.closePath();
+  const pGeo = new THREE.ExtrudeGeometry(pShape, {
+    depth: 0.44,
+    bevelEnabled: true,
+    bevelSize: 0.055,
+    bevelThickness: 0.055,
+    bevelSegments: 3,
+    curveSegments: 10,
+    steps: 1,
+  });
+  pGeo.translate(0, 0, -0.22);
+  const pylon = makeMesh(pGeo, m.wing);
+  // pylon is placed in aircraft space: engine group is at y=ENG_Y, z=side*ENG_Z
+  pylon.position.set(0, -ENG_Y, 0);
+  group.add(pylon);
+
+  return { group, rotor, coreRotors: core.rotors };
+}
+
+function buildEngines(m) {
+  const group = new THREE.Group();
+  group.name = 'propulsion';
+  const port = buildEngineSide(m, 1);
+  const starboard = buildEngineSide(m, -1);
+  group.add(port.group, starboard.group);
+  return {
+    group,
+    rotors: [port.rotor, starboard.rotor],
+    coreRotors: [...port.coreRotors, ...starboard.coreRotors],
+    parts: [port.group, starboard.group],
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Landing gear
+// ---------------------------------------------------------------------------
+
+function addWheel(parent, m, x, y, z, ringR, tubeR, hubR, hubW) {
+  const tire = makeMesh(new THREE.TorusGeometry(ringR, tubeR, 18, 48), m.rubber);
+  tire.position.set(x, y, z);
+  parent.add(tire);
+
+  const hub = makeMesh(new THREE.CylinderGeometry(hubR, hubR, hubW, 32), m.hub);
+  hub.rotation.x = Math.PI / 2;
+  hub.position.set(x, y, z);
+  parent.add(hub);
+  const inset = makeMesh(new THREE.CylinderGeometry(hubR * 0.62, hubR * 0.62, hubW + 0.045, 28), m.strut);
+  inset.rotation.x = Math.PI / 2;
+  inset.position.set(x, y, z);
+  parent.add(inset);
+  const cap = makeMesh(new THREE.CylinderGeometry(hubR * 0.22, hubR * 0.22, hubW + 0.085, 20), m.chrome);
+  cap.rotation.x = Math.PI / 2;
+  cap.position.set(x, y, z);
+  parent.add(cap);
+}
+
+function buildNoseGear(m) {
+  const mount = new THREE.Vector3(NOSE_GEAR_X, 2.02, 0);
+  const g = new THREE.Group();
+  g.position.copy(mount);
+  const v = (x, y, z) => new THREE.Vector3(x - mount.x, y - mount.y, z - mount.z);
+
+  addRod(g, v(NOSE_GEAR_X, 2.05, 0), v(NOSE_GEAR_X, 1.28, 0), 0.1, m.strut, 16);
+  addRod(g, v(NOSE_GEAR_X, 1.33, 0), v(NOSE_GEAR_X, 0.56, 0), 0.065, m.chrome, 16);
+  // drag brace
+  addRod(g, v(NOSE_GEAR_X - 0.58, 1.84, 0.02), v(NOSE_GEAR_X - 0.02, 1.1, 0.02), 0.042, m.strut, 10);
+  addRod(g, v(NOSE_GEAR_X - 0.58, 1.36, 0.02), v(NOSE_GEAR_X - 0.18, 1.16, 0.02), 0.028, m.metal, 8);
+  // torque links on each side of the oleo
+  for (const z of [-0.095, 0.095]) {
+    addRod(g, v(NOSE_GEAR_X, 1.03, z), v(NOSE_GEAR_X + 0.19, 0.86, z), 0.026, m.strut, 8);
+    addRod(g, v(NOSE_GEAR_X + 0.19, 0.86, z), v(NOSE_GEAR_X, 0.64, z), 0.026, m.strut, 8);
+  }
+  // axle and steering collar
+  addRod(g, v(NOSE_GEAR_X, 0.48, -0.38), v(NOSE_GEAR_X, 0.48, 0.38), 0.046, m.metal, 14);
+  const collar = makeMesh(new THREE.CylinderGeometry(0.135, 0.135, 0.2, 20), m.strut);
+  collar.position.set(0, 1.42 - mount.y, 0);
+  g.add(collar);
+  // taxi light
+  const lampHousing = makeMesh(new THREE.CylinderGeometry(0.085, 0.085, 0.1, 20), m.strut);
+  lampHousing.rotation.z = Math.PI / 2;
+  lampHousing.position.set(0.12, 1.58 - mount.y, 0);
+  g.add(lampHousing);
+  const lamp = makeMesh(new THREE.CircleGeometry(0.067, 20), m.taxiLight || m.chrome, { cast: false });
+  lamp.rotation.y = Math.PI / 2;
+  lamp.position.set(0.173, 1.58 - mount.y, 0);
+  g.add(lamp);
+
+  for (const z of [-0.29, 0.29]) {
+    addWheel(g, m, 0, 0.48 - mount.y, z, 0.32, 0.16, 0.19, 0.18);
+  }
+  return { group: g, mount, kind: 'nose', side: 0 };
+}
+
+function buildMainGear(m, side) {
+  const zc = side * MAIN_GEAR_Z;
+  const mount = new THREE.Vector3(MAIN_GEAR_X, 2.38, zc);
+  const g = new THREE.Group();
+  g.position.copy(mount);
+  const v = (x, y, z) => new THREE.Vector3(x - mount.x, y - mount.y, z - mount.z);
+
+  // oleo
+  addRod(g, v(MAIN_GEAR_X, 2.42, zc), v(MAIN_GEAR_X, 1.64, zc), 0.142, m.strut, 16);
+  addRod(g, v(MAIN_GEAR_X, 1.68, zc), v(MAIN_GEAR_X, 0.8, zc), 0.09, m.chrome, 16);
+  // bogie beam, oriented spanwise
+  addRod(g, v(MAIN_GEAR_X, 0.76, zc - 0.58), v(MAIN_GEAR_X, 0.76, zc + 0.58), 0.074, m.strut, 14);
+  addRod(g, v(MAIN_GEAR_X, 0.76, zc - 0.73), v(MAIN_GEAR_X, 0.76, zc + 0.73), 0.06, m.metal, 14);
+  for (const dz of [-0.51, 0.51]) {
+    addRod(g, v(MAIN_GEAR_X, 0.76, zc + dz), v(MAIN_GEAR_X, 0.73, zc + dz), 0.085, m.strut, 12);
+    addWheel(g, m, 0, 0.73 - mount.y, zc + dz - mount.z, 0.55, 0.18, 0.385, 0.2);
+  }
+  // side stay to the fuselage
+  const inner = -side;
+  addRod(
+    g,
+    v(MAIN_GEAR_X - 0.82, 2.44, zc + inner * 0.82),
+    v(MAIN_GEAR_X, 1.47, zc + inner * 0.04),
+    0.06,
+    m.strut,
+    12
+  );
+  addRod(
+    g,
+    v(MAIN_GEAR_X - 0.82, 2.44, zc + inner * 0.82),
+    v(MAIN_GEAR_X - 0.22, 2.13, zc + inner * 0.4),
+    0.045,
+    m.metal,
+    10
+  );
+  // retraction actuator
+  addRod(
+    g,
+    v(MAIN_GEAR_X - 0.46, 1.94, zc + inner * 0.45),
+    v(MAIN_GEAR_X, 1.56, zc + inner * 0.06),
+    0.036,
+    m.chrome,
+    10
+  );
+  // brake torque lugs
+  for (const dz of [-0.51, 0.51]) {
+    const lug = makeMesh(new THREE.BoxGeometry(0.16, 0.22, 0.08), m.metal);
+    lug.position.set(0.0, 0.73 - mount.y + 0.14, zc + dz - mount.z - side * 0.14);
+    g.add(lug);
+  }
+  return { group: g, mount, kind: 'main', side };
+}
+
+// ---------------------------------------------------------------------------
+// Lights
+// ---------------------------------------------------------------------------
+
+function buildLight(m, parent, position, color, kind = 'nav', glowScale = 0.65) {
+  const mat = new THREE.MeshStandardMaterial({
+    color: 0x111111,
+    emissive: new THREE.Color(color),
+    emissiveIntensity: 0.2,
+    roughness: 0.25,
+    metalness: 0.1,
+  });
+  const bulb = makeMesh(new THREE.SphereGeometry(0.065, 16, 12), mat, { cast: false, receive: false, noOcclude: true });
+  bulb.position.copy(position);
+  bulb.renderOrder = 4;
+  parent.add(bulb);
+  const spriteMat = new THREE.SpriteMaterial({
+    map: m.glowTexture,
+    color,
+    transparent: true,
+    opacity: 0,
+    blending: THREE.AdditiveBlending,
+    depthWrite: false,
+    toneMapped: false,
+  });
+  const sprite = new THREE.Sprite(spriteMat);
+  sprite.position.copy(position);
+  sprite.scale.setScalar(glowScale);
+  sprite.userData.noOcclude = true;
+  parent.add(sprite);
+  return { mat, spriteMat, sprite, bulb, kind, baseScale: glowScale };
+}
+
+function buildLights(m, parent) {
+  const lights = [];
+  lights.push(buildLight(m, parent, new THREE.Vector3(2.55, fuselageTopAt(2.55) + 0.06, 0), 0xff4c3e, 'beacon', 0.55));
+  lights.push(buildLight(m, parent, new THREE.Vector3(7.7, fuselageBottomAt(7.7) - 0.04, 0), 0xff4c3e, 'beacon', 0.45));
+  lights.push(buildLight(m, parent, new THREE.Vector3(-1.88, 5.53, 17.72), 0xff4640, 'nav', 0.62));
+  lights.push(buildLight(m, parent, new THREE.Vector3(-1.88, 5.53, -17.72), 0x49e08b, 'nav', 0.62));
+  lights.push(buildLight(m, parent, new THREE.Vector3(-19.1, 5.55, 0), 0xffffff, 'strobe', 0.6));
+  return lights;
+}
+
+// ---------------------------------------------------------------------------
+// Public factory
+// ---------------------------------------------------------------------------
+
+export function createAircraft({ anisotropy = 8 } = {}) {
+  const m = buildMaterials(anisotropy);
+  m.taxiLight = new THREE.MeshStandardMaterial({
+    color: 0xfff2d2,
+    emissive: 0xffe3a2,
+    emissiveIntensity: 1.2,
+    roughness: 0.2,
+  });
+
+  const root = new THREE.Group();
+  root.name = 'COMAC C919 · procedural model';
+
+  // ---- fuselage: three removable shells sharing one livery map ----------
+  const nosePart = new THREE.Group();
+  nosePart.name = 'radome-section';
+  const noseShell = makeMesh(buildFuselageGeometry(NOSE_X0, L2, 32), m.bodyNose);
+  noseShell.name = 'nose-shell';
+  nosePart.add(noseShell);
+  root.add(nosePart);
+
+  const mainBody = makeMesh(buildFuselageGeometry(TAIL_START_X, NOSE_X0, 72), m.body);
+  mainBody.name = 'fuselage-centre-shell';
+  root.add(mainBody);
+
+  const tailPart = new THREE.Group();
+  tailPart.name = 'tail-section';
+  const tailShell = makeMesh(buildFuselageGeometry(BODY_TAIL_X, TAIL_START_X, 46), m.bodyTail);
+  tailShell.name = 'tail-cone-shell';
+  tailPart.add(tailShell);
+  root.add(tailPart);
+
+  // wing-body fairing
+  const fairing = makeMesh(new THREE.SphereGeometry(1, 56, 28), m.fairing);
+  fairing.name = 'wing-body-fairing';
+  fairing.scale.set(5.65, 0.94, 2.72);
+  fairing.position.set(1.85, 2.03, 0);
+  root.add(fairing);
+
+  // APU exhaust cone at the tail
+  const apuGeo = new THREE.CylinderGeometry(0.39, 0.125, 0.56, 36, 1, true);
+  apuGeo.rotateZ(-Math.PI / 2);
+  const apu = makeMesh(apuGeo, m.heat);
+  apu.position.set(-19.11, 5.16, 0);
+  apu.name = 'apu-nozzle';
+  tailPart.add(apu);
+  const apuInner = makeMesh(new THREE.CircleGeometry(0.12, 28), m.inlet, { cast: false });
+  apuInner.rotation.y = -Math.PI / 2;
+  apuInner.position.set(-19.4, 5.16, 0);
+  tailPart.add(apuInner);
+
+  // flight surfaces
+  const wings = buildWingGroup(m);
+  root.add(wings.group);
+  const empennage = buildEmpennage(m);
+  root.add(empennage);
+  const probes = buildFuselageDetails(root, m);
+  nosePart.add(probes);
+
+  // interior systems (hidden outside X-ray / cutaway / exploded views)
+  const interior = buildInterior(m);
+  interior.visible = false;
+  root.add(interior);
+
+  // propulsion
+  const engines = buildEngines(m);
+  root.add(engines.group);
+
+  // landing gear
+  const gearParts = [buildNoseGear(m), buildMainGear(m, 1), buildMainGear(m, -1)];
+  for (const part of gearParts) root.add(part.group);
+
+  // navigation lights
+  const lights = buildLights(m, root);
+
+  // Clipping plane for the cabin cutaway: removes the near-port shell so the
+  // six-abreast cabin and flight deck can be seen from the hero camera.
+  const cutPlane = new THREE.Plane(new THREE.Vector3(0, 0, -1), 0.9);
+  const bodyMats = [m.body, m.bodyNose, m.bodyTail];
+  const clipMats = [...bodyMats, m.fairing];
+  const clipSides = new Map(clipMats.map((mat) => [mat, mat.side]));
+  const ghostCandidates = new Set([
+    m.body,
+    m.bodyNose,
+    m.bodyTail,
+    m.fairing,
+    m.wing,
+    m.winglet,
+    m.fin,
+    m.nacelle,
+    m.nacelleAccent,
+    m.pod,
+    m.heat,
+    m.inlet,
+    m.antenna,
+  ]);
+  const xrayHiddenMats = new Set([m.finDecal, m.nacelleLabel, m.line]);
+  const ghosted = [];
+  const hiddenByXray = [];
+
+  // component groups pulled apart by the exploded view
+  const explodeParts = [
+    { object: nosePart, base: nosePart.position.clone(), offset: new THREE.Vector3(4.5, 0.15, 0) },
+    { object: tailPart, base: tailPart.position.clone(), offset: new THREE.Vector3(-4.2, 0, 0) },
+    { object: empennage, base: empennage.position.clone(), offset: new THREE.Vector3(-4.2, 1.05, 0) },
+    { object: wings.port, base: wings.port.position.clone(), offset: new THREE.Vector3(0.45, -0.2, 4.9) },
+    {
+      object: wings.starboard,
+      base: wings.starboard.position.clone(),
+      offset: new THREE.Vector3(0.45, -0.2, -4.9),
+    },
+    { object: fairing, base: fairing.position.clone(), offset: new THREE.Vector3(0, -2.35, 0) },
+    {
+      object: engines.parts[0],
+      base: engines.parts[0].position.clone(),
+      offset: new THREE.Vector3(1.45, -1.9, 3.5),
+    },
+    {
+      object: engines.parts[1],
+      base: engines.parts[1].position.clone(),
+      offset: new THREE.Vector3(1.45, -1.9, -3.5),
+    },
+  ];
+
+  // state
+  const state = {
+    livery: 'comac',
+    gear: 0,
+    gearTarget: 0,
+    fanSpeed: 2.0,
+    power: 0.35,
+    time: 0,
+    inspect: 'exterior',
+    explode: 0,
+  };
+
+  function setLivery(id) {
+    if (!LIVERIES_BY_ID[id]) return;
+    state.livery = id;
+    const look = LIVERY_LOOK[id];
+    for (const mat of bodyMats) {
+      mat.map = m.fuselageTextures[id];
+      mat.needsUpdate = true;
+    }
+    m.finDecal.map = m.finDecalTextures[id];
+    m.finDecal.needsUpdate = true;
+    m.fin.color.set(look.fin);
+    m.winglet.color.set(look.winglet);
+    m.nacelleAccent.color.set(look.nacelleAccent);
+    m.fairing.color.set(look.fairing);
+  }
+
+  function applyGearVisual() {
+    const e = easeInOut(clamp(state.gear));
+    const ex = easeInOut(clamp(state.explode));
+    for (const part of gearParts) {
+      const g = part.group;
+      g.visible = state.gear < 0.992;
+      if (part.kind === 'nose') {
+        g.position.set(
+          part.mount.x + 0.8 * ex,
+          part.mount.y + 0.22 * e - 2.2 * ex,
+          part.mount.z
+        );
+        g.scale.set(1 - 0.08 * e, 1 - 0.945 * e, 1 - 0.08 * e);
+      } else {
+        g.position.set(
+          part.mount.x - 0.28 * e + 0.5 * ex,
+          part.mount.y + 0.18 * e - 2.05 * ex,
+          part.mount.z - part.side * 1.72 * e + part.side * 2.15 * ex
+        );
+        g.scale.set(1 - 0.18 * e, 1 - 0.955 * e, 1 - 0.34 * e);
+      }
+    }
+  }
+
+  function restoreInspectVisuals() {
+    for (const entry of ghosted) entry.mesh.material = entry.mat;
+    ghosted.length = 0;
+    for (const obj of hiddenByXray) obj.visible = true;
+    hiddenByXray.length = 0;
+    for (const mat of clipMats) {
+      mat.clippingPlanes = [];
+      mat.side = clipSides.get(mat);
+      mat.needsUpdate = true;
+    }
+    mainBody.visible = true;
+    interior.visible = false;
+    for (const l of lights) {
+      l.bulb.visible = true;
+      l.sprite.visible = true;
+    }
+  }
+
+  function isInsideInterior(obj) {
+    let o = obj;
+    while (o) {
+      if (o === interior) return true;
+      o = o.parent;
+    }
+    return false;
+  }
+
+  function setInspectMode(mode = 'exterior') {
+    restoreInspectVisuals();
+    if (mode === 'engine') {
+      root.visible = false;
+      state.inspect = mode;
+      return;
+    }
+    root.visible = true;
+    state.inspect = mode;
+    const wantsInterior = mode === 'xray' || mode === 'cutaway' || mode === 'exploded';
+    interior.visible = wantsInterior;
+
+    if (mode === 'xray') {
+      root.traverse((obj) => {
+        if (!obj.isMesh || isInsideInterior(obj)) return;
+        const mat = obj.material;
+        if (xrayHiddenMats.has(mat)) {
+          obj.visible = false;
+          hiddenByXray.push(obj);
+        } else if (ghostCandidates.has(mat)) {
+          ghosted.push({ mesh: obj, mat });
+          obj.material = m.xray;
+        }
+      });
+      for (const l of lights) {
+        l.bulb.visible = false;
+        l.sprite.visible = false;
+      }
+    } else if (mode === 'cutaway') {
+      for (const mat of clipMats) {
+        mat.clippingPlanes = [cutPlane];
+        mat.side = THREE.DoubleSide;
+        mat.needsUpdate = true;
+      }
+    } else if (mode === 'exploded') {
+      mainBody.visible = false;
+      for (const l of lights) {
+        l.bulb.visible = false;
+        l.sprite.visible = false;
+      }
+    }
+  }
+
+  function setExplode(amount) {
+    state.explode = clamp(amount);
+    const e = easeInOut(state.explode);
+    for (const part of explodeParts) {
+      part.object.position.copy(part.base).addScaledVector(part.offset, e);
+    }
+    applyGearVisual();
+  }
+
+  function update(dt, time, { fanSpeed, power, gearTarget } = {}) {
+    state.time = time;
+    if (gearTarget !== undefined) state.gearTarget = gearTarget;
+    state.gear += (state.gearTarget - state.gear) * (1 - Math.pow(0.001, dt * 1.28));
+    if (Math.abs(state.gearTarget - state.gear) < 0.001) state.gear = state.gearTarget;
+    applyGearVisual();
+
+    if (fanSpeed !== undefined) state.fanSpeed += (fanSpeed - state.fanSpeed) * Math.min(1, dt * 2.2);
+    if (power !== undefined) state.power += (power - state.power) * Math.min(1, dt * 2.2);
+    for (const rotor of engines.rotors) rotor.rotation.x -= state.fanSpeed * dt;
+    for (const rotor of engines.coreRotors) {
+      rotor.rotation.x -= state.fanSpeed * (rotor.userData.spin || 0.6) * dt;
+    }
+
+    const powerLevel = state.power;
+    const beacon =
+      (Math.pow(Math.max(0, Math.sin(time * Math.PI * 2 * 1.1)), 14) +
+        0.55 * Math.pow(Math.max(0, Math.sin(time * Math.PI * 2 * 1.1 - 1.6)), 22)) *
+      (0.55 + 0.45 * powerLevel);
+    const phase = (time * 0.82) % 1;
+    const strobe = (phase < 0.045 ? 1 : phase > 0.13 && phase < 0.17 ? 0.6 : 0) * (0.25 + 0.75 * powerLevel);
+    for (let i = 0; i < lights.length; i++) {
+      const l = lights[i];
+      let intensity = 0.4;
+      if (l.kind === 'beacon') intensity = 0.22 + 3.1 * beacon;
+      else if (l.kind === 'strobe') intensity = 0.12 + 4.2 * strobe;
+      else intensity = 0.55 + 1.45 * powerLevel;
+      l.mat.emissiveIntensity = intensity;
+      l.spriteMat.opacity = Math.min(0.95, intensity * 0.24);
+      const sc = l.baseScale * (0.75 + intensity * 0.1);
+      l.sprite.scale.setScalar(sc);
+    }
+  }
+
+  setLivery('comac');
+  applyGearVisual();
+  setInspectMode('exterior');
+  setExplode(0);
+  update(0.016, 0, { fanSpeed: 2.0, power: 0.35, gearTarget: 0 });
+
+  return {
+    root,
+    materials: m,
+    gearParts,
+    rotors: engines.rotors,
+    coreRotors: engines.coreRotors,
+    lights,
+    state,
+    setLivery,
+    setInspectMode,
+    setExplode,
+    update,
+    parts: { nosePart, tailPart, empennage, fairing, wings, engines, mainBody, interior },
+    setGearTarget(v) {
+      state.gearTarget = clamp(v);
+    },
+    getGear: () => state.gear,
+  };
+}

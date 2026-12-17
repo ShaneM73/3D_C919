@@ -1,0 +1,20 @@
+{
+  "name": "c919-interactive-airframe",
+  "version": "1.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Interactive procedural 3D study of the COMAC C919 — viewer, livery studio, flight environment, X-ray, exploded/cutaway inspection and LEAP-1C Engine Lab.",
+  "scripts": {
+    "build": "node tools/build.mjs",
+    "inline": "node tools/inline.mjs",
+    "serve": "node tools/serve.mjs",
+    "check": "node tools/check.mjs"
+  },
+  "dependencies": {
+    "three": "0.180.0"
+  },
+  "devDependencies": {
+    "esbuild": "^0.28.2",
+    "playwright-core": "^1.66.0"
+  }
+}
