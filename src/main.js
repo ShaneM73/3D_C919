@@ -55,15 +55,17 @@ const VIEW_ICONS = {
     '<svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M4.5 19.2h15M8.2 19.2l2.3-5.3h4.1l2.9 5.3M11 13.9l1.5-8.4 2.5 8.4" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/><path d="M7 15.8h10.5" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" opacity=".5"/></svg>',
   low:
     '<svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><circle cx="12" cy="15.7" r="4" stroke="currentColor" stroke-width="1.5"/><circle cx="12" cy="15.7" r="1.2" fill="currentColor"/><path d="M12 11.7V4.5M12 8.1l4.2 2.8M12 8.1 7.8 10.9" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>',
+  pilot:
+    '<svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M3.2 12.6 5.6 6.4h5.1l.6 6.2H3.2ZM20.8 12.6l-2.4-6.2h-5.1l-.6 6.2h8.1Z" stroke="currentColor" stroke-width="1.45" stroke-linejoin="round"/><path d="M2.6 15.4h18.8M7 18.6h10" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>',
 };
 
 const EXPLODE_LABELS = [
   { key: 'radome', text: 'Radome', zh: '雷达罩', part: 'nose', pos: [18.25, 5.95, 0], align: 'left' },
   { key: 'empennage', text: 'Empennage', zh: '尾翼', part: 'empennage', pos: [-15.45, 11.6, 0.2] },
-  { key: 'wingPort', text: 'Port wing', zh: '左机翼', part: 'wingPort', pos: [1.25, 4.95, 11.4] },
   { key: 'wingStarboard', text: 'Starboard wing', zh: '右机翼', part: 'wingStarboard', pos: [1.25, 4.95, 11.4] },
-  { key: 'enginePort', text: 'LEAP-1C · Port', zh: '左发动机', part: 'enginePort', pos: [5.2, 1.65, 0.2] },
-  { key: 'engineStarboard', text: 'LEAP-1C · Starboard', zh: '右发动机', part: 'engineStarboard', pos: [4.2, 1.65, 0.2] },
+  { key: 'wingPort', text: 'Port wing', zh: '左机翼', part: 'wingPort', pos: [1.25, 4.95, 11.4] },
+  { key: 'engineStarboard', text: 'LEAP-1C · Starboard', zh: '右发动机', part: 'engineStarboard', pos: [5.2, 1.65, 0.2] },
+  { key: 'enginePort', text: 'LEAP-1C · Port', zh: '左发动机', part: 'enginePort', pos: [4.2, 1.65, 0.2] },
   { key: 'fairing', text: 'Wing-body fairing', zh: '翼身整流罩', part: 'fairing', pos: [0, 1.05, 0] },
   { key: 'cabin', text: 'Cabin & systems', zh: '客舱与系统', part: 'interior', pos: [-2.3, 5.95, 0] },
 ];
@@ -131,6 +133,7 @@ let explodeLabelEls = [];
 let explodeAnchors = [];
 let lastExplodedLabelUpdate = 0;
 let interiorHotspotEls = {};
+let pendingInteriorZone = null;
 
 const STUDIO_FOG = new THREE.Color(0x091a24);
 const SKY_FOG = new THREE.Color(0xd1eaf8);
@@ -191,11 +194,17 @@ function getViewScale() {
   return clamp(0.74 / Math.max(aspect, 0.3), 1, 1.75);
 }
 
+// true while the camera sits inside the flight deck
+function inDeck() {
+  return state.inspect === 'interior' && !state.engineLabOpen && ZONE_BY_ID[state.interiorZone]?.group === 'deck';
+}
+
 function getViewFov() {
   const aspect = window.innerWidth / Math.max(window.innerHeight, 1);
   // sitting in the flight deck needs a natural, wide human field of view
-  if (state.inspect === 'interior' && !state.engineLabOpen && ZONE_BY_ID[state.interiorZone]?.group === 'deck') {
-    return aspect < 0.86 ? 84 : 70;
+  if (inDeck()) {
+    const z = ZONE_BY_ID[state.interiorZone];
+    return aspect < 0.86 ? z.fovPortrait || 86 : z.fov || 70;
   }
   return aspect < 0.86 ? 40 : 32;
 }
@@ -645,8 +654,8 @@ async function initScene() {
     empennage: parts.empennage,
     wingPort: parts.wings.port,
     wingStarboard: parts.wings.starboard,
-    enginePort: parts.engines.parts[0],
-    engineStarboard: parts.engines.parts[1],
+    engineStarboard: parts.engines.parts[0],
+    enginePort: parts.engines.parts[1],
     fairing: parts.fairing,
     interior: parts.interior,
   };
@@ -967,7 +976,9 @@ function setInspectMode(mode) {
   const wasLab = state.engineLabOpen;
   const cameFromExploded = state.inspect === 'exploded' && !wasLab;
   if (wasLab) closeEngineLab({ restoreCamera: false });
-  if (mode !== 'exterior' && state.mode === 'flight') setMode('hangar');
+  const staysInDeck =
+    mode === 'interior' && ZONE_BY_ID[pendingInteriorZone || (wasInterior ? state.interiorZone : 'layout')]?.group === 'deck';
+  if (mode !== 'exterior' && state.mode === 'flight' && !staysInDeck) setMode('hangar');
   state.inspect = mode;
   state.exploded = mode === 'exploded';
   state.selectedPin = mode === 'exterior' ? state.featureId : null;
@@ -989,7 +1000,9 @@ function setInspectMode(mode) {
   if (mode === 'interior') {
     setInteriorControls(true);
     setActivePreset(null);
-    setInteriorZone(wasInterior ? state.interiorZone : 'layout', { focus: true });
+    const startZone = wasInterior ? state.interiorZone : pendingInteriorZone || 'layout';
+    pendingInteriorZone = null;
+    setInteriorZone(startZone, { focus: true });
   } else if (wasInterior) {
     setInteriorControls(false);
     renderFeature(state.featureId || 'leap');
@@ -1185,10 +1198,12 @@ function setInteriorZone(id, { focus = true } = {}) {
   if (!z || !aircraft) return;
   if (state.inspect !== 'interior') {
     state.interiorZone = id;
+    pendingInteriorZone = id;
     setInspectMode('interior');
     return;
   }
   state.interiorZone = id;
+  if (z.group !== 'deck' && state.mode === 'flight') setMode('hangar');
   aircraft.setInteriorDeckOpen(id === 'layout');
   renderInteriorZone(id);
   if (focus) {
@@ -1354,7 +1369,8 @@ function setMode(mode, { instant = false } = {}) {
   let leftLab = false;
   if (mode === 'flight') {
     if (state.engineLabOpen) leftLab = leaveEngineLab();
-    if (state.inspect !== 'exterior') setInspectMode('exterior');
+    // the sky can be watched from outside or from the pilots' seats
+    if (state.inspect !== 'exterior' && !inDeck()) setInspectMode('exterior');
   }
   if (state.mode === mode) return;
   state.mode = mode;
@@ -1458,6 +1474,10 @@ function setPreset(id) {
   if (state.engineLabOpen) {
     leaveEngineLab();
     renderFeature(state.preLabFeature || 'leap');
+  }
+  if (p.interiorZone) {
+    setInteriorZone(p.interiorZone, { focus: true });
+    return;
   }
   if (state.inspect === 'interior') setInspectMode('exterior');
   state.selectedPin = null;
@@ -1872,9 +1892,11 @@ function animate(now) {
   if (labOpen && engineLab) engineLab.update(dt, state.time);
 
   // gentle flight motion (root only; anchors & lights travel with it)
-  aircraft.root.position.y = fm * (0.08 + Math.sin(state.time * 0.85) * 0.16) * motion;
-  aircraft.root.rotation.z = fm * Math.sin(state.time * 0.55) * 0.012 * motion;
-  aircraft.root.rotation.x = fm * Math.sin(state.time * 0.43 + 1.2) * 0.007 * motion;
+  // (held still while the camera is inside, or the cockpit would swim around it)
+  const ride = fm * motion * (state.inspect === 'interior' ? 0 : 1);
+  aircraft.root.position.y = ride * (0.08 + Math.sin(state.time * 0.85) * 0.16);
+  aircraft.root.rotation.z = ride * Math.sin(state.time * 0.55) * 0.012;
+  aircraft.root.rotation.x = ride * Math.sin(state.time * 0.43 + 1.2) * 0.007;
 
   // floor / clouds / sun
   if (floorGroup) {

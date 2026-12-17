@@ -1,4 +1,7 @@
 import * as THREE from 'three';
+import { PLANE_LENGTH, FLOOR_Y, fuselageAt, fuselageTopAt, girthFracAt } from './fuselage.js';
+
+export { PLANE_LENGTH };
 
 // ---------------------------------------------------------------------------
 // Shared canvas helpers
@@ -6,7 +9,6 @@ import * as THREE from 'three';
 
 export const FUS_W = 4096;
 export const FUS_H = 1024;
-export const PLANE_LENGTH = 38.9;
 export const FUS_HALF_R = 2.02;
 const PX_PER_M = FUS_W / PLANE_LENGTH;
 const FRAC_PER_M = 1 / (Math.PI * FUS_HALF_R);
@@ -269,19 +271,19 @@ function drawComacLivery(ctx) {
     );
 
     // Titles
-    sideText(ctx, s, 'C919', 10.9, 0.3, 1.16, {
+    sideText(ctx, s, 'C919', 10.55, 0.3, 1.16, {
       fill: '#0a2e4d',
       weight: 800,
       style: 'italic',
       letterSpacing: 0.01,
     });
-    sideText(ctx, s, '中国商飞', 13.45, 0.305, 0.355, {
+    sideText(ctx, s, '中国商飞', 13.12, 0.305, 0.355, {
       fill: '#104b72',
       weight: 600,
       family: FONT_CN,
       letterSpacing: 0.13,
     });
-    sideText(ctx, s, 'COMAC', 13.45, 0.352, 0.21, {
+    sideText(ctx, s, 'COMAC', 13.12, 0.352, 0.21, {
       fill: '#0d7d95',
       weight: 600,
       letterSpacing: 0.42,
@@ -340,13 +342,13 @@ function drawEasternLivery(ctx) {
       letterSpacing: 0.105,
       family: FONT_LATIN,
     });
-    sideText(ctx, s, 'C919', 16.55, 0.505, 0.275, {
+    sideText(ctx, s, 'C919', 16.95, 0.53, 0.275, {
       fill: '#162b39',
       weight: 700,
       style: 'italic',
       alpha: 0.9,
     });
-    sideText(ctx, s, 'COMAC C919', -10.7, 0.328, 0.29, {
+    sideText(ctx, s, 'COMAC C919', -13.05, 0.322, 0.27, {
       fill: '#1a3c5d',
       weight: 600,
       letterSpacing: 0.08,
@@ -504,13 +506,13 @@ function drawBrocadeLivery(ctx) {
       style: 'italic',
       letterSpacing: 0.015,
     });
-    sideText(ctx, s, '云锦', 13.38, 0.3, 0.52, {
+    sideText(ctx, s, '云锦', 13.0, 0.3, 0.52, {
       fill: '#f2d6a3',
       weight: 600,
       family: FONT_CN,
       letterSpacing: 0.2,
     });
-    sideText(ctx, s, 'YUNJIN  ·  CONCEPT', 13.38, 0.36, 0.18, {
+    sideText(ctx, s, 'YUNJIN  ·  CONCEPT', 13.0, 0.36, 0.18, {
       fill: 'rgba(238,207,158,0.78)',
       weight: 500,
       letterSpacing: 0.23,
@@ -581,6 +583,137 @@ function panelPalette(id) {
   };
 }
 
+// ---------------------------------------------------------------------------
+// Fuselage feature stations (metres, aircraft axes).
+//
+// Measured from a side-on photograph of B-001A on approach (Wikimedia
+// Commons, "COMAC B-001A May 2017"), scaled by the published 5.28 m
+// nose-to-nose-gear and 18.75 m nose-to-main-gear distances and corrected for
+// the camera standing about 10° ahead of abeam and 11° below the aircraft.
+//   · passenger doors L1/R1 centred 4.95 m and L2/R2 30.7 m from the nose
+//   · two adjacent Type III overwing exits per side, two frames apart
+//   · 41 cabin windows per side at a 0.53 m (21 in) frame pitch
+//   · cargo doors on the starboard side only
+// `f` is the girth fraction of the centre (0 = crown, 0.5 = widest point) and
+// `h` the height measured around the skin.
+// ---------------------------------------------------------------------------
+
+const frac = (x, y) => girthFracAt(x, y);
+const DOOR_H = 1.85;
+function doorSpan(x, height, sill = FLOOR_Y) {
+  const f0 = frac(x, sill + height);
+  const f1 = frac(x, sill);
+  return { f: (f0 + f1) / 2, h: (f1 - f0) / FRAC_PER_M };
+}
+
+export const WINDOW_ROW = {
+  x0: 12.88, // first window aft of the forward door
+  pitch: 0.5288,
+  count: 43,
+  exitSlots: [16, 17, 18, 19], // frames taken by the two overwing exits
+  y: FLOOR_Y + 0.98, // window centre above the floor
+  w: 0.23,
+  h: 0.33,
+};
+const windowX = (i) => WINDOW_ROW.x0 - i * WINDOW_ROW.pitch;
+
+export const CABIN_DOORS = [
+  { id: 'fwd', x: 14.5, w: 0.88, kind: 'door', ...doorSpan(14.5, DOOR_H) },
+  { id: 'aft', x: -11.22, w: 0.86, kind: 'door', ...doorSpan(-11.22, DOOR_H) },
+  { id: 'exit1', x: windowX(16.5), w: 0.54, kind: 'exit', ...doorSpan(windowX(16.5), 0.98, WINDOW_ROW.y - 0.49) },
+  { id: 'exit2', x: windowX(18.5), w: 0.54, kind: 'exit', ...doorSpan(windowX(18.5), 0.98, WINDOW_ROW.y - 0.49) },
+];
+
+// starboard side only; sills 2.09 m (forward) and 2.21 m (aft) above ground
+export const CARGO_DOORS = [
+  { x: 10.1, w: 1.82, ...doorSpan(10.1, 1.24, 2.09) },
+  { x: -3.2, w: 1.82, ...doorSpan(-3.2, 1.2, 2.21) },
+];
+
+function forEachCabinWindow(cb) {
+  for (let i = 0; i < WINDOW_ROW.count; i++) {
+    if (WINDOW_ROW.exitSlots.includes(i)) continue;
+    const x = windowX(i);
+    cb(x, frac(x, WINDOW_ROW.y));
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Flight-deck glazing: four panes. Each windshield is bounded by two level
+// lines on the nose (the glareshield line below, the brow above), the narrow
+// centre post and the raked A-pillar; each side window is a trapezoid with a
+// long sill, a short top edge and a forward-leaning aft edge.
+// Returned as polylines of [x, girth fraction].
+// ---------------------------------------------------------------------------
+
+const GLAZING = {
+  sillY: 4.38, // windshield lower edge (level)
+  browY: 4.94, // windshield upper edge (level)
+  post: 0.014, // half-width of the centre post, as girth fraction
+  pillar: { top: [17.42, 4.94], base: [17.8, 4.38] },
+  side: {
+    frontBottom: [17.71, 4.39],
+    aftBottom: [16.43, 4.26],
+    aftTop: [16.71, 4.81],
+    frontTop: [17.25, 4.925],
+  },
+};
+
+function levelLine(y, xFrom, xTo, n = 10) {
+  const pts = [];
+  for (let i = 0; i <= n; i++) {
+    const x = lerp(xFrom, xTo, i / n);
+    pts.push([x, Math.max(GLAZING.post, frac(x, y))]);
+  }
+  return pts;
+}
+
+function sideLine(a, b, n = 6) {
+  const pts = [];
+  for (let i = 0; i <= n; i++) {
+    const t = i / n;
+    const x = lerp(a[0], b[0], t);
+    pts.push([x, frac(x, lerp(a[1], b[1], t))]);
+  }
+  return pts;
+}
+
+// station where the crown itself is at height y
+function crownStation(y) {
+  let lo = 17.0;
+  let hi = 19.4;
+  for (let i = 0; i < 40; i++) {
+    const mid = (lo + hi) / 2;
+    if (fuselageTopAt(mid) > y) lo = mid;
+    else hi = mid;
+  }
+  return (lo + hi) / 2;
+}
+
+export const COCKPIT_PANES = (() => {
+  const g = GLAZING;
+  const xBrow = crownStation(g.browY) - 0.02;
+  const xSill = crownStation(g.sillY) - 0.02;
+  const windshield = [
+    ...levelLine(g.browY, xBrow, g.pillar.top[0], 9), // brow, centre → A-pillar
+    ...levelLine(g.sillY, g.pillar.base[0], xSill, 14), // sill, A-pillar → centre
+  ];
+  const s = g.side;
+  const side = [
+    ...sideLine(s.frontBottom, s.aftBottom, 8),
+    ...sideLine(s.aftTop, s.frontTop, 5),
+  ];
+  return { windshield, side, xBrow, xSill };
+})();
+
+function tracePane(ctx, pts, side, r = 16) {
+  traceRoundedPoly(
+    ctx,
+    pts.map((p) => sidePx(null, p, side)),
+    r
+  );
+}
+
 function drawSeams(ctx, id) {
   const pal = panelPalette(id);
   ctx.save();
@@ -609,44 +742,39 @@ function drawSeams(ctx, id) {
 }
 
 function drawGearBays(ctx) {
-  // Dark recesses straddling the belly seam. The fairing and gear hide the centre in 3D.
+  // Dark wells straddling the belly seam. The nose gear swings forward into
+  // its bay, so that well runs ahead of the leg; gear-door meshes cover the
+  // wells whenever the doors are shut. The main well hides behind the fairing.
   ctx.save();
   ctx.fillStyle = '#071116';
-  for (const [xc, w] of [
-    [14.17, 0.95],
-    [0.7, 2.35],
+  for (const [x0, x1, half] of [
+    [14.0, 16.5, 0.034],
+    [-0.5, 1.9, 0.058],
   ]) {
-    const x = CX(xc - w / 2);
-    const ww = w * PX_PER_M;
-    ctx.fillRect(x, 0, ww, FUS_H * 0.058);
-    ctx.fillRect(x, FUS_H * 0.942, ww, FUS_H * 0.058);
+    const x = CX(x0);
+    const ww = (x1 - x0) * PX_PER_M;
+    roundRectPath(ctx, x, -20, ww, FUS_H * half + 20, 10);
+    ctx.fill();
+    roundRectPath(ctx, x, FUS_H * (1 - half), ww, FUS_H * half + 20, 10);
+    ctx.fill();
   }
   ctx.restore();
 }
 
 function drawPassengerWindows(ctx, id) {
-  const sx = 0.515;
-  const skip = [
-    [12.66, 14.4],
-    [-14.4, -12.66],
-    [1.56, 2.55],
-    [-1.15, -0.16],
-  ];
-  const winW = 0.2 * PX_PER_M;
-  const winH = 0.305 * FRAC_PER_M * FRAC_PX;
-  const cyFrac = 0.455;
+  const winW = WINDOW_ROW.w * PX_PER_M;
+  const winH = WINDOW_ROW.h * FRAC_PER_M * FRAC_PX;
   const warm = id === 'brocade';
   for (const s of [-1, 1]) {
-    for (let x = 14.08; x > -12.75; x -= sx) {
-      if (skip.some(([a, b]) => x > a && x < b)) continue;
+    forEachCabinWindow((x, f) => {
       const X = CX(x);
-      const Y = CY(s, cyFrac);
+      const Y = CY(s, f);
       ctx.save();
       if (warm) {
         ctx.shadowColor = 'rgba(255,195,105,0.55)';
         ctx.shadowBlur = 14;
       }
-      roundRectPath(ctx, X - winW / 2, Y - winH / 2, winW, winH, winW * 0.45);
+      roundRectPath(ctx, X - winW / 2, Y - winH / 2, winW, winH, winW * 0.42);
       if (warm) {
         const g = ctx.createLinearGradient(0, Y - winH / 2, 0, Y + winH / 2);
         g.addColorStop(0, '#ffe9b7');
@@ -674,7 +802,7 @@ function drawPassengerWindows(ctx, id) {
       ctx.lineTo(X + winW * 0.05, Y - winH * 0.26);
       ctx.stroke();
       ctx.restore();
-    }
+    });
   }
 }
 
@@ -682,24 +810,17 @@ function drawCabinDoors(ctx, id) {
   const pal = panelPalette(id);
   const warm = id === 'brocade';
   for (const s of [-1, 1]) {
-    for (const d of [
-      { x: 13.45, w: 0.98, h: 1.94, kind: 'door' },
-      { x: -13.45, w: 0.84, h: 1.96, kind: 'door' },
-      { x: 2.05, w: 0.52, h: 1.12, kind: 'exit' },
-      { x: -0.65, w: 0.52, h: 1.12, kind: 'exit' },
-    ]) {
-      // sills line up with the cabin floor inside (doors) and sit ~0.5 m
-      // above it for the Type III overwing exits
-      const fC = d.kind === 'door' ? 0.464 : 0.452;
+    for (const d of CABIN_DOORS) {
+      const isDoor = d.kind === 'door';
       const wpx = d.w * PX_PER_M;
       const hpx = d.h * FRAC_PER_M * FRAC_PX;
       const X = CX(d.x);
-      const Y = CY(s, fC);
+      const Y = CY(s, d.f);
       // inset panel
-      roundRectPath(ctx, X - wpx / 2, Y - hpx / 2, wpx, hpx, d.kind === 'door' ? 11 : 9);
+      roundRectPath(ctx, X - wpx / 2, Y - hpx / 2, wpx, hpx, isDoor ? 11 : 9);
       ctx.fillStyle = pal.fill;
       ctx.fill();
-      ctx.lineWidth = d.kind === 'door' ? 2.4 : 2;
+      ctx.lineWidth = isDoor ? 2.4 : 2;
       ctx.strokeStyle = pal.stroke;
       ctx.stroke();
       // inner outline
@@ -708,11 +829,10 @@ function drawCabinDoors(ctx, id) {
       ctx.strokeStyle = warm ? 'rgba(243,212,165,0.2)' : 'rgba(42,68,84,0.2)';
       ctx.stroke();
 
-      // door porthole
-      const winRise = d.kind === 'door' ? 0.48 : 0.2;
-      const wy = CY(s, fC - winRise * FRAC_PER_M);
-      const ww = wpx * (d.kind === 'door' ? 0.22 : 0.24);
-      const wh = hpx * (d.kind === 'door' ? 0.115 : 0.13);
+      // door porthole / exit window on the cabin window line
+      const wy = CY(s, frac(d.x, WINDOW_ROW.y + (isDoor ? 0.2 : 0)));
+      const ww = (isDoor ? 0.2 : WINDOW_ROW.w) * PX_PER_M;
+      const wh = (isDoor ? 0.24 : WINDOW_ROW.h) * FRAC_PER_M * FRAC_PX;
       roundRectPath(ctx, X - ww / 2, wy - wh / 2, ww, wh, ww * 0.42);
       ctx.fillStyle = warm ? '#f4cd8e' : pal.window;
       if (warm) {
@@ -729,33 +849,35 @@ function drawCabinDoors(ctx, id) {
       ctx.stroke();
 
       // handle (towards the tail side of the door)
-      const hy = CY(s, fC + (d.kind === 'door' ? 0.18 : 0.14) * FRAC_PER_M);
-      const hw = wpx * (d.kind === 'door' ? 0.23 : 0.28);
+      const hy = CY(s, d.f + (isDoor ? 0.2 : 0.3) * (d.h * FRAC_PER_M));
+      const hw = wpx * (isDoor ? 0.23 : 0.28);
       roundRectPath(ctx, X - wpx * 0.3 - hw / 2, hy - Math.max(2.5, hpx * 0.016), hw, Math.max(5, hpx * 0.032), 3);
       ctx.fillStyle = pal.handle;
       ctx.fill();
+      // scuff plate along the sill of the floor-level doors
+      if (isDoor) {
+        ctx.fillStyle = warm ? 'rgba(236,204,150,0.4)' : 'rgba(60,76,88,0.5)';
+        ctx.fillRect(X - wpx * 0.52, Y + (s > 0 ? hpx / 2 - 2 : -hpx / 2 - 3), wpx * 1.04, 5);
+      }
     }
+  }
 
-    // Cargo doors, low on the fuselage side
-    for (const c of [
-      { x: 9.15, w: 1.42, h: 1.28 },
-      { x: -8.85, w: 1.42, h: 1.28 },
-    ]) {
-      const wpx = c.w * PX_PER_M;
-      const hpx = c.h * FRAC_PER_M * FRAC_PX;
-      const X = CX(c.x);
-      const Y = CY(s, 0.71);
-      roundRectPath(ctx, X - wpx / 2, Y - hpx / 2, wpx, hpx, 8);
-      ctx.fillStyle = warm ? 'rgba(5,21,32,0.16)' : 'rgba(255,255,255,0.06)';
-      ctx.fill();
-      ctx.lineWidth = 1.8;
-      ctx.strokeStyle = warm ? 'rgba(236,204,150,0.35)' : 'rgba(35,58,73,0.32)';
-      ctx.stroke();
-      const hy = CY(s, 0.71 + 0.1 * FRAC_PER_M);
-      roundRectPath(ctx, X + wpx * 0.26, hy - 3, wpx * 0.14, 6, 3);
-      ctx.fillStyle = pal.handle;
-      ctx.fill();
-    }
+  // Cargo doors, low on the starboard side only
+  for (const c of CARGO_DOORS) {
+    const wpx = c.w * PX_PER_M;
+    const hpx = c.h * FRAC_PER_M * FRAC_PX;
+    const X = CX(c.x);
+    const Y = CY(1, c.f);
+    roundRectPath(ctx, X - wpx / 2, Y - hpx / 2, wpx, hpx, 8);
+    ctx.fillStyle = warm ? 'rgba(5,21,32,0.16)' : 'rgba(255,255,255,0.06)';
+    ctx.fill();
+    ctx.lineWidth = 1.8;
+    ctx.strokeStyle = warm ? 'rgba(236,204,150,0.35)' : 'rgba(35,58,73,0.32)';
+    ctx.stroke();
+    const hy = CY(1, c.f + 0.3 * c.h * FRAC_PER_M);
+    roundRectPath(ctx, X + wpx * 0.26, hy - 3, wpx * 0.14, 6, 3);
+    ctx.fillStyle = pal.handle;
+    ctx.fill();
   }
 }
 
@@ -766,48 +888,18 @@ function drawCockpit(ctx, id) {
     brocade: { stroke: 'rgba(238,208,158,0.8)', dim: 'rgba(4,13,22,0.94)' },
   }[id];
 
-  // C919 uses four large single-curvature panes, not the six-piece layout of
-  // most narrowbodies: one broad windshield plus one side window per pilot.
-  // The two windshields stop a few pixels from the crown seam, leaving only
-  // the narrow centre post seen on the real aircraft.
-  const panes = [
-    {
-      pts: [
-        [17.63, 0.006],
-        [18.44, 0.004],
-        [18.16, 0.245],
-        [17.4, 0.225],
-      ],
-      r: 20,
-    },
-    {
-      pts: [
-        [17.58, 0.24],
-        [17.02, 0.265],
-        [16.12, 0.298],
-        [16.12, 0.402],
-        [16.82, 0.403],
-        [17.58, 0.37],
-      ],
-      r: 21,
-    },
-  ];
-
+  // The C919 has four large panes rather than the usual six: two windshields
+  // meeting at a narrow centre post and one side window per pilot.
   for (const s of [-1, 1]) {
-    for (const pane of panes) {
-      const pts = pane.pts.map((p) => sidePx(null, p, s));
-      traceRoundedPoly(ctx, pts, pane.r);
-      const ys = pts.map((p) => p.y);
-      const xs = pts.map((p) => p.x);
-      const g = ctx.createLinearGradient(
-        Math.min(...xs),
-        Math.min(...ys),
-        Math.max(...xs),
-        Math.max(...ys)
-      );
+    for (const pts of [COCKPIT_PANES.windshield, COCKPIT_PANES.side]) {
+      const px = pts.map((p) => sidePx(null, p, s));
+      tracePane(ctx, pts, s);
+      const ys = px.map((p) => p.y);
+      const xs = px.map((p) => p.x);
+      const g = ctx.createLinearGradient(Math.max(...xs), 0, Math.min(...xs), 0);
       g.addColorStop(0, '#5f8198');
-      g.addColorStop(0.22, '#2d4a5e');
-      g.addColorStop(0.62, '#0e2231');
+      g.addColorStop(0.25, '#2d4a5e');
+      g.addColorStop(0.65, '#0e2231');
       g.addColorStop(1, '#050e16');
       ctx.fillStyle = g;
       ctx.fill();
@@ -820,29 +912,40 @@ function drawCockpit(ctx, id) {
 
       // glass glint
       ctx.save();
-      traceRoundedPoly(ctx, pts, pane.r);
+      tracePane(ctx, pts, s);
       ctx.clip();
-      ctx.strokeStyle = 'rgba(214,240,250,0.22)';
-      ctx.lineWidth = 5;
+      ctx.strokeStyle = 'rgba(214,240,250,0.2)';
+      ctx.lineWidth = 6;
       ctx.beginPath();
-      ctx.moveTo(Math.min(...xs) + (Math.max(...xs) - Math.min(...xs)) * 0.2, Math.max(...ys));
-      ctx.lineTo(Math.min(...xs) + (Math.max(...xs) - Math.min(...xs)) * 0.62, Math.min(...ys));
+      const x0 = Math.min(...xs);
+      const x1 = Math.max(...xs);
+      ctx.moveTo(lerp(x0, x1, 0.25), s > 0 ? Math.max(...ys) : Math.min(...ys));
+      ctx.lineTo(lerp(x0, x1, 0.6), s > 0 ? Math.min(...ys) : Math.max(...ys));
       ctx.stroke();
       ctx.restore();
     }
-    // wiper
-    const wx1 = CX(18.04);
-    const wy1 = CY(s, 0.085);
-    const wx2 = CX(17.62);
-    const wy2 = CY(s, 0.195);
-    ctx.strokeStyle = 'rgba(4,10,15,0.8)';
+    // wiper parked along the sill beside the centre post
+    const xw = COCKPIT_PANES.xSill;
+    ctx.strokeStyle = 'rgba(4,10,15,0.85)';
     ctx.lineWidth = 4;
     ctx.lineCap = 'round';
     ctx.beginPath();
-    ctx.moveTo(wx1, wy1);
-    ctx.lineTo(wx2, wy2);
+    ctx.moveTo(CX(xw - 0.04), CY(s, 0.03));
+    ctx.lineTo(CX(xw - 0.46), CY(s, frac(xw - 0.46, GLAZING.sillY) - 0.025));
     ctx.stroke();
   }
+
+  // overhead escape hatch outline, right of the crown above the first officer
+  ctx.save();
+  ctx.lineWidth = 1.6;
+  ctx.strokeStyle = id === 'brocade' ? 'rgba(236,204,150,0.35)' : 'rgba(35,58,73,0.3)';
+  const hx0 = CX(16.1);
+  const hx1 = CX(16.72);
+  const hy0 = CY(1, 0.07);
+  const hy1 = CY(1, 0.2);
+  roundRectPath(ctx, hx0, hy0, hx1 - hx0, hy1 - hy0, 9);
+  ctx.stroke();
+  ctx.restore();
 }
 
 function drawSeal(ctx, x, frac, sizeM = 0.68) {
@@ -874,22 +977,15 @@ function drawSeal(ctx, x, frac, sizeM = 0.68) {
   }
 }
 
-export const CABIN_DOORS = [
-  { x: 13.45, w: 0.98, h: 1.94, kind: 'door' },
-  { x: -13.45, w: 0.84, h: 1.96, kind: 'door' },
-  { x: 2.05, w: 0.52, h: 1.12, kind: 'exit' },
-  { x: -0.65, w: 0.52, h: 1.12, kind: 'exit' },
-];
-
 // Inner sidewall lining for the interior views. It shares the fuselage UVs, so
 // windows, doors and the four cockpit panes line up with the livery; the
 // cockpit panes are cut out (alpha) so pilots look straight through them.
-export function createInteriorLinerTexture(anisotropy = 8) {
+export function createInteriorLinerTexture(anisotropy = 8, deckX = 15.9) {
   const scale = 0.5;
   const c = makeCanvas(FUS_W * scale, FUS_H * scale);
   const ctx = c.getContext('2d');
   ctx.scale(scale, scale);
-  const deckX = CX(15.05);
+  const deckPx = CX(deckX);
   // cabin sidewall: warm off-white with a darker dado below the windows
   const g = ctx.createLinearGradient(0, 0, 0, FUS_H);
   g.addColorStop(0.0, '#d8d6d0');
@@ -898,39 +994,30 @@ export function createInteriorLinerTexture(anisotropy = 8) {
   g.addColorStop(0.64, '#ecebe6');
   g.addColorStop(1.0, '#d8d6d0');
   ctx.fillStyle = g;
-  ctx.fillRect(0, 0, deckX, FUS_H);
+  ctx.fillRect(0, 0, deckPx, FUS_H);
   for (const s of [-1, 1]) {
-    const y0 = CY(s, 0.53);
+    const y0 = CY(s, 0.5);
     const y1 = CY(s, 0.62);
     ctx.fillStyle = '#9aa3a8';
-    ctx.fillRect(0, Math.min(y0, y1), deckX, Math.abs(y1 - y0));
+    ctx.fillRect(0, Math.min(y0, y1), deckPx, Math.abs(y1 - y0));
   }
-  // flight deck: pale grey lining, near-white over the crown (as on the
-  // delivered aircraft), a little darker low on the sidewalls
+  // flight deck: warm light-grey lining, a little darker low on the sidewalls
   const dg = ctx.createLinearGradient(0, 0, 0, FUS_H);
-  dg.addColorStop(0.0, '#e9eaea');
-  dg.addColorStop(0.3, '#d9dcdc');
-  dg.addColorStop(0.5, '#c4c8c9');
-  dg.addColorStop(0.7, '#d9dcdc');
-  dg.addColorStop(1.0, '#e9eaea');
+  dg.addColorStop(0.0, '#aaa59c');
+  dg.addColorStop(0.24, '#c4bfb5');
+  dg.addColorStop(0.5, '#cfcac0');
+  dg.addColorStop(0.76, '#c4bfb5');
+  dg.addColorStop(1.0, '#aaa59c');
   ctx.fillStyle = dg;
-  ctx.fillRect(deckX, 0, FUS_W - deckX, FUS_H);
+  ctx.fillRect(deckPx, 0, FUS_W - deckPx, FUS_H);
 
   // windows with a pale sky and a moulded reveal
-  const sx = 0.515;
-  const skip = [
-    [12.66, 14.4],
-    [-14.4, -12.66],
-    [1.56, 2.55],
-    [-1.15, -0.16],
-  ];
-  const winW = 0.2 * PX_PER_M;
-  const winH = 0.305 * FRAC_PER_M * FRAC_PX;
+  const winW = WINDOW_ROW.w * PX_PER_M;
+  const winH = WINDOW_ROW.h * FRAC_PER_M * FRAC_PX;
   for (const s of [-1, 1]) {
-    for (let x = 14.08; x > -12.75; x -= sx) {
-      if (skip.some(([a, b]) => x > a && x < b)) continue;
+    forEachCabinWindow((x, f) => {
       const X = CX(x);
-      const Y = CY(s, 0.455);
+      const Y = CY(s, f);
       roundRectPath(ctx, X - winW * 0.85, Y - winH * 0.72, winW * 1.7, winH * 1.44, winW * 0.7);
       ctx.fillStyle = '#c9c7c0';
       ctx.fill();
@@ -940,20 +1027,20 @@ export function createInteriorLinerTexture(anisotropy = 8) {
       sky.addColorStop(1, s > 0 ? '#d9eefa' : '#9fd0ee');
       ctx.fillStyle = sky;
       ctx.fill();
-    }
+    });
     for (const d of CABIN_DOORS) {
-      const fC = d.kind === 'door' ? 0.464 : 0.452;
+      const isDoor = d.kind === 'door';
       const wpx = d.w * PX_PER_M;
       const hpx = d.h * FRAC_PER_M * FRAC_PX;
       const X = CX(d.x);
-      const Y = CY(s, fC);
+      const Y = CY(s, d.f);
       roundRectPath(ctx, X - wpx / 2, Y - hpx / 2, wpx, hpx, 10);
-      ctx.fillStyle = d.kind === 'door' ? '#d4d9dc' : '#dfe3e2';
+      ctx.fillStyle = isDoor ? '#d4d9dc' : '#dfe3e2';
       ctx.fill();
       ctx.lineWidth = 6;
-      ctx.strokeStyle = d.kind === 'door' ? '#c43b3b' : '#e0a73a';
+      ctx.strokeStyle = isDoor ? '#c43b3b' : '#e0a73a';
       ctx.stroke();
-      const wy = CY(s, fC - (d.kind === 'door' ? 0.48 : 0.2) * FRAC_PER_M);
+      const wy = CY(s, frac(d.x, WINDOW_ROW.y + (isDoor ? 0.2 : 0)));
       roundRectPath(ctx, X - winW / 2, wy - winH / 2, winW, winH, winW * 0.45);
       ctx.fillStyle = '#b9def3';
       ctx.fill();
@@ -963,26 +1050,10 @@ export function createInteriorLinerTexture(anisotropy = 8) {
   // cockpit panes are cut clean through
   ctx.save();
   ctx.globalCompositeOperation = 'destination-out';
-  const panes = [
-    [
-      [17.63, 0.006],
-      [18.44, 0.004],
-      [18.16, 0.245],
-      [17.4, 0.225],
-    ],
-    [
-      [17.58, 0.24],
-      [17.02, 0.265],
-      [16.12, 0.298],
-      [16.12, 0.402],
-      [16.82, 0.403],
-      [17.58, 0.37],
-    ],
-  ];
+  ctx.fillStyle = '#000';
   for (const s of [-1, 1]) {
-    for (const pane of panes) {
-      traceRoundedPoly(ctx, pane.map((p) => sidePx(null, p, s)), 20);
-      ctx.fillStyle = '#000';
+    for (const pts of [COCKPIT_PANES.windshield, COCKPIT_PANES.side]) {
+      tracePane(ctx, pts, s);
       ctx.fill();
     }
   }
@@ -1009,7 +1080,7 @@ export function createFuselageTexture(liveryId, anisotropy = 8) {
   drawCabinDoors(ctx, liveryId);
 
   if (liveryId === 'chinaEastern') {
-    drawSeal(ctx, 14.15, 0.585, 0.68);
+    drawSeal(ctx, 15.62, 0.6, 0.68);
   }
 
   const tex = canvasTexture(c, { anisotropy, srgb: true });

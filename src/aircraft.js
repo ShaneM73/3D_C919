@@ -6,30 +6,36 @@ import {
   DECK_BULKHEAD_X,
   createInteriorMaterials,
   buildCabinLayout,
-  buildFlightDeck,
   buildBulkhead,
 } from './interior.js';
+import { buildFlightDeck } from './flight-deck.js';
 import {
   createFuselageTexture,
   createFinDecalTexture,
   createNacelleLabelTexture,
   createGlowTexture,
   createInteriorLinerTexture,
-  PLANE_LENGTH,
 } from './textures.js';
+import {
+  PLANE_LENGTH,
+  L2,
+  BODY_TAIL_X,
+  TAIL_START_X,
+  NOSE_X0,
+  FLOOR_Y,
+  fuselageAt,
+  fuselageTopAt,
+  fuselageBottomAt,
+  fuselageSideZAt,
+} from './fuselage.js';
+
+export { fuselageTopAt };
 
 // ---------------------------------------------------------------------------
-// Aircraft reference geometry (metres). X = nose(+)/tail(-), Y = up, Z = port(+).
+// Aircraft reference geometry (metres). X = nose(+)/tail(-), Y = up,
+// Z = starboard(+) (see fuselage.js).
 // Sources: COMAC C919 RSOI overall dimensions (2025) and public C919 data.
 // ---------------------------------------------------------------------------
-
-const L2 = PLANE_LENGTH / 2;
-const BODY_TAIL_X = -19.14;
-const TAIL_START_X = -9.7;
-const TAIL_FORM_END = -19.8;
-const NOSE_LEN = 5.2;
-const NOSE_X0 = L2 - NOSE_LEN;
-const FUS_CY = 4.06;
 
 // Wing planform. Reference trapezoid published for the C919 (CHN-T1 paper,
 // Acta Aeronautica et Astronautica Sinica 2018, Table 1): S = 126 m²,
@@ -135,48 +141,6 @@ function latheAlongX(profile, material, segments = 56) {
 // ---------------------------------------------------------------------------
 // Fuselage
 // ---------------------------------------------------------------------------
-
-function fuselageAt(x) {
-  // Official fuselage section: 3.96 m wide × 4.166 m high.
-  let ry = 2.083;
-  let rz = 1.98;
-  let cy = FUS_CY;
-
-  if (x > NOSE_X0) {
-    const u = clamp((x - NOSE_X0) / NOSE_LEN);
-    // Side-view outline measured from the COMAC C919 three-view (RSOI fig. 1):
-    // the diameter follows a superellipse-like taper, while the centreline
-    // droops about 0.80 m at the radome tip. This gives the longer, gently
-    // sloping "shark nose" of the C919 rather than a spherical or ogive cone.
-    const f = Math.pow(Math.max(0, 1 - Math.pow(u, 2.07)), 0.62);
-    ry *= f;
-    rz *= f;
-    cy -= 0.8 * u * u;
-  } else if (x < TAIL_START_X) {
-    const p = clamp((TAIL_START_X - x) / (TAIL_START_X - TAIL_FORM_END));
-    const f = Math.pow(Math.max(0, 1 - p), 0.6);
-    ry *= f;
-    rz *= f;
-    cy += 1.25 * Math.pow(p, 1.65);
-  }
-  return { ry, rz, cy };
-}
-
-export function fuselageTopAt(x) {
-  const p = fuselageAt(x);
-  return p.cy + p.ry;
-}
-
-function fuselageBottomAt(x) {
-  const p = fuselageAt(x);
-  return p.cy - p.ry;
-}
-
-function fuselageSideZAt(x, y) {
-  const p = fuselageAt(x);
-  const t = (y - p.cy) / p.ry;
-  return p.rz * Math.sqrt(Math.max(0, 1 - t * t));
-}
 
 // Wing-body fairing: a shallow, flat-bottomed belly blister that hugs the
 // fuselage. COMAC's ACAP lists 1.54 m lower-fuselage ground clearance against
@@ -951,18 +915,18 @@ function buildInterior(m) {
   const cabinSlot = new THREE.Group();
   cabinSlot.name = 'cabin-slot';
   g.add(cabinSlot);
-  const deck = buildFlightDeck(IM, fuselageSideZAt);
+  const deck = buildFlightDeck();
   g.add(deck);
   const deckBulkhead = buildBulkhead(IM.partition, DECK_BULKHEAD_X - 0.03, fuselageSideZAt, 0, 0, 0, {
     floor: floorY,
-    top: 5.62,
-    door: { w: 0.82, h: 2.02 },
+    top: 5.72,
+    door: { w: 0.78, h: 1.98 },
   });
   deckBulkhead.name = 'flight-deck-bulkhead';
   g.add(deckBulkhead);
   const aftBulkhead = buildBulkhead(IM.partition, CABIN_AFT_X - 0.04, fuselageSideZAt, 0, 0, 0, {
     floor: floorY,
-    top: 5.5,
+    top: 5.62,
   });
   aftBulkhead.name = 'aft-pressure-bulkhead';
   g.add(aftBulkhead);
@@ -1146,7 +1110,7 @@ function buildWingGroup(m) {
     g.add(skeleton);
 
     group.add(g);
-    wingSides[side > 0 ? 'port' : 'starboard'] = g;
+    wingSides[side > 0 ? 'starboard' : 'port'] = g;
   }
 
   return { group, port: wingSides.port, starboard: wingSides.starboard };
@@ -1688,7 +1652,7 @@ function buildEngineCore(m) {
 
 function buildEngineSide(m, side) {
   const group = new THREE.Group();
-  group.name = `engine-${side > 0 ? 'port' : 'starboard'}`;
+  group.name = `engine-${side > 0 ? 'starboard' : 'port'}`;
   group.position.set(0, ENG_Y, side * ENG_Z);
 
   // outer fan cowl: white forward section + livery accent rear section
@@ -1806,14 +1770,14 @@ function buildEngineSide(m, side) {
 function buildEngines(m) {
   const group = new THREE.Group();
   group.name = 'propulsion';
-  const port = buildEngineSide(m, 1);
-  const starboard = buildEngineSide(m, -1);
-  group.add(port.group, starboard.group);
+  const starboard = buildEngineSide(m, 1);
+  const port = buildEngineSide(m, -1);
+  group.add(starboard.group, port.group);
   return {
     group,
-    rotors: [port.rotor, starboard.rotor],
-    coreRotors: [...port.coreRotors, ...starboard.coreRotors],
-    parts: [port.group, starboard.group],
+    rotors: [starboard.rotor, port.rotor],
+    coreRotors: [...starboard.coreRotors, ...port.coreRotors],
+    parts: [starboard.group, port.group],
   };
 }
 
@@ -1974,8 +1938,9 @@ function buildLights(m, parent) {
   // navigation lights in the wingtip fairing, ahead of the winglet root
   const navSt = evalWing(WINGLET_Z - 0.12);
   const nav = (side) => new THREE.Vector3(navSt.le - 0.05, navSt.y + 0.02, side * (WINGLET_Z - 0.12));
-  lights.push(buildLight(m, parent, nav(1), 0xff4640, 'nav', 0.62));
-  lights.push(buildLight(m, parent, nav(-1), 0x49e08b, 'nav', 0.62));
+  // green to starboard (+Z), red to port
+  lights.push(buildLight(m, parent, nav(1), 0x49e08b, 'nav', 0.62));
+  lights.push(buildLight(m, parent, nav(-1), 0xff4640, 'nav', 0.62));
   lights.push(buildLight(m, parent, new THREE.Vector3(-19.1, 5.55, 0), 0xffffff, 'strobe', 0.6));
   return lights;
 }
@@ -2208,13 +2173,13 @@ export function createAircraft({ anisotropy = 8 } = {}) {
   // Inner lining for the interior view: shares the fuselage UVs, with the
   // cabin windows drawn in and the cockpit panes cut out.
   const linerMat = new THREE.MeshStandardMaterial({
-    map: createInteriorLinerTexture(anisotropy),
+    map: createInteriorLinerTexture(anisotropy, DECK_BULKHEAD_X),
     alphaTest: 0.5,
     side: THREE.BackSide,
     roughness: 0.86,
     metalness: 0.02,
   });
-  const LINER_FWD_X = 18.55;
+  const LINER_FWD_X = 18.95;
   const liner = makeMesh(buildFuselageGeometry(CABIN_AFT_X - 0.05, LINER_FWD_X, 140, 0.075), linerMat, {
     cast: false,
     receive: false,
@@ -2246,7 +2211,7 @@ export function createAircraft({ anisotropy = 8 } = {}) {
   const jetFlow = buildJetFlow(m);
   root.add(jetFlow.group);
 
-  // Clipping plane for the cabin cutaway: removes the near-port shell so the
+  // Clipping plane for the cabin cutaway: removes the near (starboard) shell so the
   // six-abreast cabin and flight deck can be seen from the hero camera.
   const cutPlane = new THREE.Plane(new THREE.Vector3(0, 0, -1), 0.9);
   // Interior view: the crown is lifted off above the window belt, either over
@@ -2265,8 +2230,11 @@ export function createAircraft({ anisotropy = 8 } = {}) {
   ];
   const underFloorMats = [m.wing, m.fairing];
   let interiorDeckOpen = false;
+  const deckRoof = interior.userData.deck.userData.roof;
+  const deckLights = interior.userData.deck.userData.lights;
   function setInteriorDeckOpen(open) {
     interiorDeckOpen = Boolean(open);
+    deckRoof.visible = !interiorDeckOpen;
     crownLimit.constant = interiorDeckOpen ? -40 : -(DECK_BULKHEAD_X - 0.06);
   }
   const bodyMats = [m.body, m.bodyNose, m.bodyTail];
@@ -2296,12 +2264,12 @@ export function createAircraft({ anisotropy = 8 } = {}) {
     { object: nosePart, base: nosePart.position.clone(), offset: new THREE.Vector3(4.5, 0.15, 0) },
     { object: tailPart, base: tailPart.position.clone(), offset: new THREE.Vector3(-4.2, 0, 0) },
     { object: empennage, base: empennage.position.clone(), offset: new THREE.Vector3(-4.2, 1.05, 0) },
-    { object: wings.port, base: wings.port.position.clone(), offset: new THREE.Vector3(0.45, -0.2, 4.9) },
     {
       object: wings.starboard,
       base: wings.starboard.position.clone(),
-      offset: new THREE.Vector3(0.45, -0.2, -4.9),
+      offset: new THREE.Vector3(0.45, -0.2, 4.9),
     },
+    { object: wings.port, base: wings.port.position.clone(), offset: new THREE.Vector3(0.45, -0.2, -4.9) },
     { object: fairing, base: fairing.position.clone(), offset: new THREE.Vector3(0, -2.35, 0) },
     {
       object: engines.parts[0],
@@ -2414,6 +2382,9 @@ export function createAircraft({ anisotropy = 8 } = {}) {
     state.inspect = mode;
     const wantsInterior = mode === 'xray' || mode === 'cutaway' || mode === 'exploded' || mode === 'interior';
     interior.visible = wantsInterior;
+
+    const deckLit = mode === 'interior' ? 1 : mode === 'cutaway' ? 0.6 : 0;
+    for (const l of deckLights) l.light.intensity = l.level * deckLit;
 
     if (mode === 'interior') {
       liner.visible = true;
